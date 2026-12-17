@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#04050f">
+  <title>CDNTV · Ao vivo</title>
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="preload" as="font" href="./roboto.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./timeline.css">
+  <link rel="stylesheet" href="./vod.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.16/dist/hls.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a href="#inicio" id="brand" class="brand" aria-label="CDNTV, início">
+      <strong>CDNTV</strong>
+    </a>
+    <nav id="watch-nav" hidden aria-label="Navegação principal">
+      <button id="home-button" aria-current="page" type="button">Início</button>
+      <button id="nav-channels" type="button" aria-controls="channel-drawer" aria-haspopup="dialog">Canais</button>
+      <button id="nav-vod" type="button" aria-controls="vod">Streaming</button>
+      <button id="nav-guide" aria-controls="tv-guide" type="button">Programação</button>
+    </nav>
+    <div id="user-controls" hidden>
+      <label class="search">
+        <i class="icon" aria-hidden="true">&#xeb1c;</i>
+        <input id="search" type="search" placeholder="Buscar canais" aria-label="Buscar canais">
+      </label>
+      <button id="logout" type="button" class="subtle"><i class="icon" aria-hidden="true">&#xeba8;</i>Sair</button>
+    </div>
+  </header>
+  <main id="inicio">
+    <section id="login" class="login" aria-labelledby="login-title">
+      <div class="access">
+        <h1 id="login-title">Entre para <strong>assistir.</strong></h1>
+        <p>Use sua conta do CDNTV Demo.</p>
+        <form id="login-form">
+          <label for="username">Usuário</label>
+          <div class="field">
+            <i class="icon" aria-hidden="true">&#xeb4d;</i>
+            <input id="username" placeholder="Seu usuário" autocomplete="username" required>
+          </div>
+          <label for="password">Senha</label>
+          <div class="field">
+            <i class="icon" aria-hidden="true">&#xeae2;</i>
+            <input id="password" type="password" placeholder="Sua senha" autocomplete="current-password" required>
+            <button id="show-password" type="button" aria-label="Mostrar senha"><i class="icon" aria-hidden="true">&#xea9a;</i></button>
+          </div>
+          <button id="submit" class="primary" type="submit">Entrar <i class="icon" aria-hidden="true">&#xea1f;</i></button>
+          <p id="login-status" class="message" role="status"></p>
+        </form>
+      </div>
+    </section>
+    <section id="watch" hidden>
+      <article class="stage" id="stage">
+        <div id="feature" class="feature">
+          <img id="poster" alt="" hidden>
+          <div class="hero-copy">
+            <div class="kicker"><span class="live">Ao vivo</span><span id="featured-number"></span></div>
+            <h1 id="featured-title"></h1>
+            <p id="description"></p>
+            <div class="timing" id="timing" hidden>
+              <span id="time-start"></span>
+              <progress id="progress" max="100" aria-label="Progresso do programa"></progress>
+              <span id="time-end"></span>
+            </div>
+            <div class="actions">
+              <button id="featured-play" class="primary" type="button"><span class="triangle" aria-hidden="true"></span>Assistir agora</button>
+              <button data-guide type="button" class="secondary"><i class="icon" aria-hidden="true">&#xea52;</i>Ver grade</button>
+            </div>
+          </div>
+          <div class="browse" id="browse">
+            <button class="round" id="previous-feature" type="button" aria-label="Destaque anterior"><i class="icon" aria-hidden="true">&#xea60;</i></button>
+            <button class="round" id="next-feature" type="button" aria-label="Próximo destaque"><i class="icon" aria-hidden="true">&#xea61;</i></button>
+          </div>
+        </div>
+        <div id="screen" class="screen" hidden>
+          <video id="video" controls playsinline></video>
+          <p id="player-status" class="message" role="status"></p>
+          <div id="guide" class="playing-info">
+            <div class="channel-info">
+              <div class="kicker"><span class="live">Ao vivo</span><span id="channel-number"></span></div>
+              <h1 id="channel-title"></h1>
+            </div>
+            <div class="now-next">
+              <p id="guide-status" class="message" role="status"></p>
+              <div id="guide-programs" hidden>
+                <div><h2>Agora <span id="guide-now-time"></span></h2><p id="guide-now-title"></p></div>
+                <div><h2>A seguir <span id="guide-next-time"></span></h2><p id="guide-next-title"></p></div>
+              </div>
+            </div>
+            <button data-guide type="button" class="secondary"><i class="icon" aria-hidden="true">&#xea52;</i>Ver grade</button>
+          </div>
+        </div>
+      </article>
+      <div class="catalog">
+        <section id="favorites-section" aria-labelledby="favorites-title" hidden>
+          <div class="catalog-top">
+            <h2 id="favorites-title"><strong>Favoritos</strong></h2>
+            <div class="rail-controls" id="favorites-rail-controls">
+              <button class="round" id="favorites-prev" type="button" aria-controls="favorite-channels" aria-label="Ver favoritos anteriores" disabled><i class="icon" aria-hidden="true">&#xea60;</i></button>
+              <button class="round" id="favorites-next" type="button" aria-controls="favorite-channels" aria-label="Ver mais favoritos" disabled><i class="icon" aria-hidden="true">&#xea61;</i></button>
+            </div>
+          </div>
+          <ul id="favorite-channels" class="channel-rail"></ul>
+        </section>
+        <section aria-labelledby="catalog-title">
+          <div class="catalog-top">
+            <h2 id="catalog-title" tabindex="-1">Canais <strong>ao vivo</strong></h2>
+            <label id="category-control">
+              <select id="category" aria-label="Filtrar por categoria"></select>
+              <i class="icon" aria-hidden="true">&#xea5f;</i>
+            </label>
+            <div class="rail-controls">
+              <button class="round" id="rail-prev" type="button" aria-label="Ver canais anteriores" disabled><i class="icon" aria-hidden="true">&#xea60;</i></button>
+              <button class="round" id="rail-next" type="button" aria-label="Ver mais canais" disabled><i class="icon" aria-hidden="true">&#xea61;</i></button>
+            </div>
+          </div>
+          <ul id="channels" class="channel-rail"></ul>
+          <p id="catalog-status" class="message" role="status"></p>
+        </section>
+      </div>
+    </section>
+    <section id="vod" hidden aria-labelledby="vod-title">
+      <header class="vod-head">
+        <h1 id="vod-title" tabindex="-1">Streaming</h1>
+        <div id="vod-filters" hidden>
+          <div id="vod-types" role="group" aria-label="Tipo de conteúdo">
+            <button type="button" data-vod-type="films" aria-pressed="true">Filmes</button>
+            <button type="button" data-vod-type="series" aria-pressed="false">Séries</button>
+          </div>
+          <label class="search vod-search" id="vod-search-field">
+            <i class="icon" aria-hidden="true">&#xeb1c;</i>
+            <input id="vod-search" type="search" placeholder="Buscar filmes e séries" aria-label="Buscar no Streaming">
+          </label>
+          <label class="vod-category" id="vod-category-field">
+            <select id="vod-category" aria-label="Categoria do Streaming"></select>
+            <i class="icon" aria-hidden="true">&#xea5f;</i>
+          </label>
+        </div>
+      </header>
+      <p id="vod-status" class="message" role="status"></p>
+      <p id="vod-list-status" class="message" role="status"></p>
+      <button class="secondary" id="vod-retry" type="button" hidden>Tentar novamente</button>
+      <div id="vod-catalog">
+        <section class="vod-shelf" id="vod-continue" hidden aria-labelledby="vod-continue-title">
+          <h2 id="vod-continue-title">Continuar assistindo</h2>
+          <ul class="vod-shelf-list" id="vod-continue-list"></ul>
+        </section>
+        <section class="vod-shelf" id="vod-my-list" hidden aria-labelledby="vod-my-list-title">
+          <h2 id="vod-my-list-title">Minha Lista</h2>
+          <ul class="vod-shelf-list" id="vod-my-list-items"></ul>
+        </section>
+        <p id="vod-count" class="message" role="status"></p>
+        <p id="vod-series-status" class="message" role="status"></p>
+        <ul id="vod-items"></ul>
+        <button id="vod-more" class="secondary" type="button" hidden>Carregar mais</button>
+      </div>
+      <section id="vod-details" hidden aria-labelledby="vod-detail-title">
+        <button id="vod-back" type="button" class="round" aria-label="Voltar ao catálogo de Streaming">
+          <i class="icon" aria-hidden="true">&#xea60;</i>
+        </button>
+        <div id="vod-detail-layout">
+          <div class="vod-detail-art"><img id="vod-poster" alt=""></div>
+          <div class="vod-detail-copy">
+            <h2 id="vod-detail-title" tabindex="-1"></h2>
+            <p id="vod-meta"></p>
+            <h3 id="vod-episode-title" hidden></h3>
+            <p id="vod-synopsis"></p>
+            <p id="vod-detail-status" class="message" role="status"></p>
+            <div class="vod-detail-actions">
+              <button id="vod-play" type="button" class="primary" hidden><span class="triangle" aria-hidden="true"></span><span id="vod-play-label">Assistir agora</span></button>
+              <button id="vod-list-toggle" type="button" class="secondary" aria-pressed="false">
+                <span class="vod-save-icon" aria-hidden="true">+</span><span id="vod-list-label">Minha Lista</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div id="vod-screen" hidden>
+          <video id="vod-video" controls playsinline aria-label="Reprodutor de Streaming"></video>
+          <div id="vod-next" class="vod-next" hidden>
+            <p id="vod-next-caption"></p>
+            <button id="vod-next-episode" type="button" class="secondary" aria-describedby="vod-next-caption">
+              Próximo episódio <i class="icon" aria-hidden="true">&#xea61;</i>
+            </button>
+          </div>
+          <p id="vod-playback-status" class="message" role="status"></p>
+        </div>
+        <section id="vod-episodes" aria-labelledby="vod-episodes-title" hidden>
+          <header class="vod-episodes-head">
+            <h3 id="vod-episodes-title">Episódios</h3>
+            <label class="vod-season-field">
+              <select id="vod-season" aria-label="Temporada da série"></select>
+              <i class="icon" aria-hidden="true">&#xea5f;</i>
+            </label>
+          </header>
+          <ol id="vod-episode-list"></ol>
+        </section>
+      </section>
+    </section>
+    <section id="tv-guide" hidden aria-labelledby="tv-title">
+      <div class="tv-toolbar">
+        <div class="tv-title-group">
+          <button id="tv-back" class="round" type="button" aria-label="Voltar ao player" title="Voltar ao player">
+            <i class="icon" aria-hidden="true">&#xea60;</i>
+          </button>
+          <h1 id="tv-title">Guia de <strong>TV</strong></h1>
+        </div>
+        <div class="tv-actions">
+          <label id="tv-category-control">
+            <select id="tv-category" aria-label="Filtrar a programação por categoria"></select>
+            <i class="icon" aria-hidden="true">&#xea5f;</i>
+          </label>
+          <button id="tv-favorites" type="button" aria-pressed="false">
+            <span aria-hidden="true">★</span> Favoritos
+          </button>
+          <label class="tv-date">
+            <i class="icon" aria-hidden="true">&#xea52;</i>
+            <select id="tv-day" aria-label="Data da programação"></select>
+            <i class="icon" aria-hidden="true">&#xea5f;</i>
+          </label>
+          <button type="button" id="tv-now">Agora</button>
+          <button type="button" id="tv-prev" class="round" aria-label="Ver horários anteriores"><i class="icon" aria-hidden="true">&#xea60;</i></button>
+          <button type="button" id="tv-next" class="round" aria-label="Ver próximos horários"><i class="icon" aria-hidden="true">&#xea61;</i></button>
+        </div>
+      </div>
+      <div id="tv-scroll" tabindex="0" role="region" aria-label="Programação por canal e horário">
+        <div id="tv-board">
+          <div id="tv-axis">
+            <div id="tv-count"></div>
+            <div id="tv-hours" aria-hidden="true"></div>
+          </div>
+          <div id="tv-rows"></div>
+        </div>
+      </div>
+      <p id="tv-empty" role="status" hidden>Nenhum canal encontrado.</p>
+    </section>
+  </main>
+  <p id="favorite-status" role="status"></p>
+  <dialog id="channel-drawer" aria-labelledby="channel-drawer-title">
+    <header class="channel-drawer-head">
+      <h2 id="channel-drawer-title">Canais <strong>ao vivo</strong></h2>
+      <button class="round" id="channel-drawer-close" type="button" aria-label="Fechar lista de canais" autofocus>
+        <i class="icon" aria-hidden="true">&#xeb55;</i>
+      </button>
+    </header>
+    <label class="search drawer-search">
+      <i class="icon" aria-hidden="true">&#xeb1c;</i>
+      <input id="channel-drawer-search" type="search" placeholder="Nome ou número do canal" aria-label="Buscar na lista de canais">
+    </label>
+    <label class="drawer-category-picker">
+      <select id="channel-drawer-category" aria-label="Categoria dos canais"></select>
+      <i class="icon" aria-hidden="true">&#xea5f;</i>
+    </label>
+    <div class="channel-drawer-body">
+      <div id="channel-drawer-groups" role="group" aria-label="Categorias dos canais"></div>
+      <div class="channel-drawer-results">
+        <p id="channel-drawer-count" role="status"></p>
+        <ul id="channel-drawer-list"></ul>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="tv-detail" aria-labelledby="tv-program">
+    <header class="drawer-top">
+      <p id="tv-station"></p>
+      <button id="tv-close" type="button" class="round" aria-label="Fechar detalhes" autofocus><i class="icon" aria-hidden="true">&#xeb55;</i></button>
+    </header>
+    <h2 id="tv-program"></h2>
+    <div id="tv-time"></div>
+    <p id="tv-synopsis"></p>
+    <button id="tv-play" class="primary" type="button"><span class="triangle" aria-hidden="true"></span>Assistir ao canal ao vivo</button>
+  </dialog>
+  <dialog id="schedule" aria-labelledby="schedule-heading">
+    <header class="drawer-top">
+      <div>
+        <p>Programação</p>
+        <h2 id="schedule-heading"></h2>
+      </div>
+      <button class="round" type="button" id="schedule-close" aria-label="Fechar programação" autofocus><i class="icon" aria-hidden="true">&#xeb55;</i></button>
+    </header>
+    <div id="schedule-picker">
+      <button id="schedule-prev" type="button" aria-label="Dia anterior"><i class="icon" aria-hidden="true">&#xea60;</i></button>
+      <label class="day-field">
+        <select id="schedule-day" aria-label="Dia da programação"></select><i class="icon" aria-hidden="true">&#xea5f;</i>
+      </label>
+      <button id="schedule-next" type="button" aria-label="Próximo dia"><i class="icon" aria-hidden="true">&#xea61;</i></button>
+      <button id="schedule-today" type="button">Hoje</button>
+    </div>
+    <p id="schedule-note" class="message" role="status"></p>
+    <ol id="schedule-list" aria-label="Programas em ordem cronológica"></ol>
+  </dialog>
+</body>
+</html>

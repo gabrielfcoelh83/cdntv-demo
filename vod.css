@@ -1,0 +1,209 @@
+body:has(#vod:not([hidden])) .top {
+  position: relative;
+  min-height: 5rem;
+  background: var(--surface);
+}
+body:has(#vod:not([hidden])) #user-controls .search { display: none; }
+#vod { padding: 1.7rem var(--page) 3rem; min-height: 80svh; }
+.vod-head, #vod-filters { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.vod-head { justify-content: space-between; margin-bottom: 1.25rem; gap: 1rem; }
+#vod-title { font-weight: 300; font-size: clamp(2rem, 4vw, 3.8rem); }
+#vod-title:focus, #vod-detail-title:focus { outline: none; }
+.vod-search, .vod-category { flex: 1; min-width: 0; }
+.vod-search input { width: max(12rem, 15vw); }
+.vod-category { position: relative; }
+.vod-category select { min-height: 2.6rem; width: max(13.5rem, 15vw); text-overflow: ellipsis; font-size: .93rem; }
+#vod-count { margin-bottom: .7rem; }
+#vod-items {
+  display: grid;
+  list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  gap: 1.25rem .9rem;
+  padding: 0;
+}
+#vod-items li { min-width: 0; }
+.vod-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .55rem;
+  text-align: start;
+  border-radius: .7rem;
+}
+.vod-card-art, .vod-detail-art {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: .7rem;
+  aspect-ratio: 2 / 3;
+  background: radial-gradient(ellipse at 100% 0%, #5a376e 0%, #1a1c33 55%, #101123);
+  border: 1px solid var(--line);
+}
+.vod-card-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  box-shadow: inset 0 0 0 2px var(--highlight);
+  transition: opacity .15s;
+}
+.vod-card:hover .vod-card-art::after { opacity: 1; }
+.vod-card-art img, .vod-detail-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.vod-card-label { display: grid; gap: .2rem; min-width: 0; padding: 0 .15rem; }
+.vod-card-label strong { font-size: .92rem; line-height: 1.23; overflow-wrap: anywhere; }
+.vod-card-label small { font-size: .77rem; color: var(--muted); }
+#vod-more { margin: 1.65rem auto 0; }
+#vod-retry { margin-top: .8rem; }
+#vod-back { margin-bottom: .95rem; }
+#vod-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 16rem) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(1.25rem, 4vw, 4rem);
+  padding: clamp(1rem, 3vw, 2.75rem);
+  background: radial-gradient(ellipse at 100% 0%, #242746, #131526 55%);
+  border: 1px solid var(--line);
+  border-radius: 1.05rem;
+}
+.vod-detail-copy { min-width: 0; }
+#vod-detail-title { font-size: clamp(1.7rem, 4.15vw, 4.15rem); letter-spacing: -.035em; text-wrap: balance; }
+#vod-meta { color: #ffb18b; font-size: .94rem; margin-top: .75rem; }
+#vod-synopsis { max-width: 43rem; margin-top: .95rem; color: #e6e6f3; line-height: 1.6; white-space: pre-line; }
+#vod-detail-status { margin-top: 1.15rem; }
+.vod-detail-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.15rem; }
+#vod-list-status { margin-bottom: .8rem; }
+#vod-screen { margin-top: 1.25rem; border: 1px solid var(--line); border-radius: .75rem; overflow: hidden; background: var(--ink); }
+#vod-screen .message { padding: .8rem 1rem; }
+@media (min-width: 621px) and (max-width: 780px) {
+  #user-controls .search input { width: clamp(4.2rem, 9.6vw, 7rem); }
+}
+@media (max-width: 620px) {
+  body:has(#vod:not([hidden])) .top { min-height: 4rem; }
+  #vod { padding-top: 1.05rem; }
+  #vod-filters { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .45rem; }
+  .vod-search input, .vod-category select { width: 100%; min-width: 0; }
+  .vod-search input, .vod-category select { font-size: .79rem; }
+  .vod-category select { padding-left: .65rem; padding-right: 1.6rem; }
+  .vod-category .icon { right: .3rem; }
+  #vod-items { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .95rem .65rem; }
+  #vod-detail-layout { grid-template-columns: 1fr; align-items: start; gap: .85rem; }
+  .vod-detail-art { width: min(44vw, 9rem); }
+  #vod-detail-title { font-size: 1.65rem; }
+  #vod-meta, #vod-synopsis { font-size: .88rem; }
+}
+
+.vod-shelf { margin-bottom: 1.45rem; }
+.vod-shelf h2 { margin-bottom: .6rem; font-size: clamp(1.25rem, 2.5vw, 1.85rem); font-weight: 500; }
+.vod-shelf-list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(9.25rem, 17vw, 12rem);
+  gap: .9rem;
+  margin: 0 -.3rem;
+  padding: .3rem .3rem .65rem;
+  list-style: none;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #555879 transparent;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: .3rem;
+}
+.vod-shelf-list li { min-width: 0; scroll-snap-align: start; }
+.vod-shelf-list .vod-card-art { aspect-ratio: 3 / 4; }
+.vod-progress {
+  position: absolute;
+  bottom: .4rem;
+  left: .4rem;
+  width: calc(100% - .8rem);
+  height: .3rem;
+  border-radius: 1rem;
+  background: #09091de0;
+  overflow: hidden;
+}
+.vod-progress::-webkit-progress-value { background: var(--accent); }
+.vod-progress::-moz-progress-bar { background: var(--accent); }
+
+#vod-items li, .vod-shelf-list li { position: relative; }
+.vod-card-save {
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 1px solid #ffffff6e;
+  border-radius: 50%;
+  background: #0b0c1be8;
+}
+.vod-save-icon { font: 1.45rem/1 system-ui, sans-serif; }
+.vod-card-save:hover { background: #2d2d4b; }
+.vod-card-save[aria-pressed="true"] { color: #ffb18b; border-color: var(--highlight); }
+#vod-list-toggle { background: var(--navy); box-shadow: inset 0 0 0 1px var(--line); }
+#vod-list-toggle:hover { background: #2d2d4b; }
+#vod-list-toggle[aria-pressed="true"] { color: #ffb18b; box-shadow: inset 0 0 0 1px var(--highlight); }
+
+#vod-types {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .22rem;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  background: var(--navy);
+}
+#vod-types button {
+  min-height: 2.35rem;
+  min-width: 4.5rem;
+  padding: 0 .95rem;
+  border-radius: 2rem;
+  color: #ececf7;
+  font-size: .9rem;
+}
+#vod-types button:hover { background: #303451; }
+#vod-types button[aria-pressed="true"] { background: var(--violet); color: white; }
+#vod-episode-title { margin: .9rem 0 0; font-size: clamp(1.05rem, 2vw, 1.5rem); }
+#vod-episodes { max-width: 58rem; margin-top: 1.55rem; }
+.vod-episodes-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .8rem; }
+.vod-episodes-head h3 { font-size: clamp(1.25rem, 2.5vw, 1.75rem); }
+.vod-season-field { position: relative; min-width: min(100%, 10rem); }
+#vod-episode-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.vod-episode-control {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  justify-content: stretch;
+  width: 100%;
+  gap: .75rem;
+  min-height: 3.4rem;
+  padding: .55rem .8rem;
+  background: #20223b;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  text-align: start;
+}
+.vod-episode-control:hover { background: #2d2f4e; }
+.vod-episode-control[aria-current="true"] { border-color: var(--highlight); background: #3b2637; }
+.vod-episode-number { color: #ffb18b; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.vod-episode-name { overflow-wrap: anywhere; }
+.vod-episode-meta { color: var(--muted); font-size: .8rem; }
+@media (max-width: 620px) {
+  #vod-types { grid-column: 1 / -1; width: fit-content; }
+  .vod-episodes-head { align-items: start; }
+  .vod-season-field { min-width: 0; }
+  .vod-season-field select { font-size: .83rem; }
+  .vod-episode-control { gap: .45rem; grid-template-columns: 1.65rem minmax(0, 1fr) auto; }
+}
+
+.vod-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .65rem;
+  padding: .75rem 1rem;
+  background: var(--navy);
+  border-top: 1px solid var(--line);
+}
+#vod-next-caption { flex: 1 1 12rem; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+#vod-next-episode { margin-left: auto; min-height: 2.75rem; }
+#vod-next-episode:focus-visible { outline-offset: 2px; }

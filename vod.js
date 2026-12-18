@@ -1,11 +1,68 @@
 const get = id => document.getElementById(id);
-const batch = 36;
+const shelfBatch = 16;
 const saveInterval = 5000;
 const episodeMarker = /s\d{1,2}[._-]*e\d{1,3}|(?:^|[._-])ep\d{1,3}|epis[oó]dio|episode/i;
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const normalize = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
 const searchText = value => normalize(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const uniqueTitles = items => [...new Map(items.map(item => [item.name, item])).values()];
+
+function connectShelf(section, track, hasMore = () => false, append = () => {}) {
+  const header = section.querySelector('.vod-shelf-head');
+  const title = header.querySelector('h2').textContent;
+  const controls = document.createElement('div');
+  controls.className = 'vod-shelf-controls';
+  controls.hidden = true;
+
+  function arrow(label, iconCode) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'round';
+    button.setAttribute('aria-label', label + ' em ' + title);
+    button.setAttribute('aria-controls', track.id);
+    const icon = document.createElement('i');
+    icon.className = 'icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = String.fromCharCode(iconCode);
+    button.append(icon);
+    return button;
+  }
+
+  const previous = arrow('Ver títulos anteriores', 0xea60);
+  const next = arrow('Ver mais títulos', 0xea61);
+  controls.append(previous, next);
+  header.append(controls);
+
+  function update(advance = false) {
+    if (!track.clientWidth) return;
+    const remaining = () => track.scrollWidth - track.scrollLeft - track.clientWidth;
+    if (hasMore() && remaining() < track.clientWidth * (advance ? 1.4 : .55)) append();
+    previous.disabled = track.scrollLeft <= 1;
+    next.disabled = !hasMore() && remaining() <= 1;
+    controls.hidden = previous.disabled && next.disabled;
+  }
+
+  function move(direction) {
+    update(direction > 0);
+    const card = track.firstElementChild;
+    if (!card) return;
+    const gap = Number.parseFloat(getComputedStyle(track).columnGap) || 0;
+    const step = card.getBoundingClientRect().width + gap;
+    if (!step) return;
+    const visible = Math.max(1, Math.floor((track.clientWidth + gap) / step));
+    track.scrollBy({
+      left: direction * visible * step,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }
+
+  previous.addEventListener('click', () => move(-1));
+  next.addEventListener('click', () => move(1));
+  track.addEventListener('scroll', () => update(), { passive: true });
+  const resize = new ResizeObserver(() => update());
+  resize.observe(track);
+  return { update, disconnect: () => resize.disconnect() };
+}
 
 function formatPosition(seconds) {
   const time = Math.floor(seconds);
@@ -134,6 +191,11 @@ export function createVod(api) {
   const historyList = get('vod-continue-list');
   const myList = get('vod-my-list');
   const myListItems = get('vod-my-list-items');
+  const historyRail = connectShelf(history, historyList);
+  const myListRail = connectShelf(myList, myListItems);
+  const shelfTemplate = get('vod-category-shelf-template');
+  const shelves = new Map();
+  const shelfPositions = new Map();
   const listToggle = get('vod-list-toggle');
   const types = get('vod-types');
   const seasonSelect = get('vod-season');
@@ -157,8 +219,7 @@ export function createVod(api) {
   const detailTitle = get('vod-detail-title');
   let sections = null;
   let allTitles = [];
-  let results = [];
-  let rendered = 0;
+  let shelfScope = '';
   let playlist = '';
   let catalogRequest, detailRequest, selectedButton;
   let catalogScroll = 0;
@@ -255,6 +316,7 @@ export function createVod(api) {
     const uniqueItems = [...new Map(items.map(entry => [savedId(entry.item), entry])).values()];
     myList.hidden = uniqueItems.length === 0;
     myListItems.replaceChildren(...uniqueItems.map(({ item, series }) => card(item, null, series)));
+    myListRail.update();
   }
 
   function persistList() {
@@ -291,6 +353,7 @@ export function createVod(api) {
     persistList();
     renderMyList();
     myListItems.scrollLeft = offset;
+    myListRail.update();
     for (const button of panel.querySelectorAll('[data-vod-saved-id]')) {
       if (button.dataset.vodSavedId === id) paintSaveButton(button, id);
     }
@@ -330,6 +393,7 @@ export function createVod(api) {
       .sort(([, first], [, second]) => second.updated - first.updated);
     history.hidden = items.length === 0;
     historyList.replaceChildren(...items.map(([name, entry]) => card(titleIndex.get(name), entry)));
+    historyRail.update();
   }
 
   function setPlayLabel(item) {
@@ -354,6 +418,7 @@ export function createVod(api) {
     const image = new Image();
     image.alt = '';
     image.loading = 'lazy';
+    image.decoding = 'async';
     poster(image, item);
     art.append(image);
     if (resume) {
@@ -394,13 +459,76 @@ export function createVod(api) {
     return li;
   }
 
-  function appendTitles() {
-    const end = Math.min(rendered + batch, results.length);
-    const nodes = results.slice(rendered, end).map(entry => card(entry.item, null, entry.series));
-    list.append(...nodes);
-    rendered = end;
-    get('vod-more').hidden = rendered >= results.length;
-    return nodes[0];
+  function makeShelf(id, title, entries) {
+    const section = shelfTemplate.content.firstElementChild.cloneNode(true);
+    section.id = 'vod-category-' + id;
+    const heading = section.querySelector('h2');
+    heading.id = section.id + '-title';
+    heading.textContent = title;
+    section.setAttribute('aria-labelledby', heading.id);
+    const track = section.querySelector('ul');
+    track.id = section.id + '-list';
+    track.setAttribute('aria-labelledby', heading.id);
+    const saved = shelfPositions.get(id);
+    let rendered = 0;
+
+    function append(limit = rendered + shelfBatch) {
+      const end = Math.min(limit, entries.length);
+      track.append(...entries.slice(rendered, end).map(({ item, series }) => card(item, null, series)));
+      rendered = end;
+    }
+
+    append(Math.max(shelfBatch, saved?.rendered ?? 0));
+    const rail = connectShelf(section, track, () => rendered < entries.length, append);
+    return {
+      section, track, entries, rail,
+      restore() {
+        track.scrollLeft = saved?.left ?? 0;
+        rail.update();
+      },
+      position: () => ({ left: track.scrollLeft, rendered }),
+    };
+  }
+
+  function removeShelf(id) {
+    const shelf = shelves.get(id);
+    shelfPositions.set(id, shelf.position());
+    shelf.rail.disconnect();
+    shelf.section.remove();
+    shelves.delete(id);
+  }
+
+  function clearShelves() {
+    for (const id of shelves.keys()) removeShelf(id);
+    shelfPositions.clear();
+  }
+
+  function renderShelves(rows) {
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const focusedShelf = focused?.closest('.vod-category-shelf')?.id;
+    const wanted = new Map(rows.map(row => [row.id, row]));
+    for (const [id, shelf] of shelves) {
+      const row = wanted.get(id);
+      if (!row || row.entries.length !== shelf.entries.length || row.entries.some((entry, index) =>
+        entry.item !== shelf.entries[index].item || entry.series !== shelf.entries[index].series)) {
+        removeShelf(id);
+      }
+    }
+
+    rows.forEach((row, index) => {
+      const existing = shelves.get(row.id);
+      const shelf = existing ?? makeShelf(row.id, row.title, row.entries);
+      shelves.set(row.id, shelf);
+      const target = list.children[index] ?? null;
+      if (target !== shelf.section) list.insertBefore(shelf.section, target);
+      if (!existing) shelf.restore();
+    });
+    if (focused && !focused.isConnected) {
+      const replacement = [...(get(focusedShelf)?.querySelectorAll('button') ?? [])].find(button =>
+        focused.dataset.vodName && button.dataset.vodName === focused.dataset.vodName
+        || focused.dataset.vodSavedId && button.dataset.vodSavedId === focused.dataset.vodSavedId);
+      (replacement ?? search).focus({ preventScroll: true });
+    }
   }
 
   const resolvedItem = item => titleIndex.get(item.name) ?? item;
@@ -524,12 +652,13 @@ export function createVod(api) {
     }, 350);
   }
 
+  const categoryTitle = title => /^continuar assistindo$/i.test(title) ? 'Continuar assistindo no demo' : title;
+
   function renderCategories() {
     category.replaceChildren(new Option('Todas as categorias', ''));
     for (const [index, section] of sections.entries()) {
       if (!section.items.some(matchesMode)) continue;
-      const name = /^continuar assistindo$/i.test(section.title) ? 'Continuar assistindo no demo' : section.title;
-      category.add(new Option(name, String(index)));
+      category.add(new Option(categoryTitle(section.title), String(index)));
     }
     get('vod-category-field').hidden = category.length < 2;
     get('vod-search-field').hidden = mode === 'films' && !allTitles.some(matchesMode);
@@ -539,34 +668,53 @@ export function createVod(api) {
 
   function renderTitles() {
     if (!sections) return;
-    const section = category.value === '' ? allTitles : sections[Number(category.value)]?.items ?? [];
     const query = normalize(search.value.trim());
-    const entries = section.filter(matchesMode).map(resolvedItem);
-    if (mode === 'series' && category.value === '') {
-      entries.push(...[...seriesIndex.values()].map(episodes => episodes[0]));
-    }
-    const available = entries.filter(item => {
-      const episodes = mode === 'series' ? seriesIndex.get(seriesId(item)) ?? [item] : [item];
-      return episodes.some(episode => normalize(titleOf(episode) + ' ' + clean(episode.multimediaTitle)).includes(query));
-    });
-    if (mode === 'series') {
-      results = [...new Set(available.map(seriesId))].map(id => {
-        const episodes = seriesIndex.get(id);
-        return { item: episodes[0], series: episodes.length };
-      });
-    } else {
-      results = available.map(item => ({ item, series: 0 }));
+    const scope = mode + '|' + query;
+    if (shelfScope !== scope) {
+      clearShelves();
+      shelfScope = scope;
     }
 
-    const count = results.length;
+    const classified = new Map();
+    function groupEntries(items) {
+      const entries = new Set();
+      for (const source of items) {
+        const item = resolvedItem(source);
+        const id = seriesId(item);
+        if (Boolean(id) !== (mode === 'series')) continue;
+        const key = id || item.name;
+        if (!classified.has(key)) {
+          const episodes = id ? seriesIndex.get(id) ?? [item] : [item];
+          const matches = !query || episodes.some(episode =>
+            normalize(titleOf(episode) + ' ' + clean(episode.multimediaTitle)).includes(query));
+          classified.set(key, matches ? { item: episodes[0], series: id ? episodes.length : 0 } : null);
+        }
+        const entry = classified.get(key);
+        if (entry) entries.add(entry);
+      }
+      return [...entries];
+    }
+
+    const rows = sections.flatMap((section, index) => {
+      const id = String(index);
+      if (category.value && category.value !== id) return [];
+      const entries = groupEntries(section.items);
+      return entries.length ? [{ id, title: categoryTitle(section.title), entries }] : [];
+    });
+    const shown = new Set(rows.flatMap(row => row.entries));
+    if (mode === 'series' && !category.value) {
+      const additional = groupEntries([...seriesIndex.values()].map(episodes => episodes[0]))
+        .filter(entry => !shown.has(entry));
+      if (additional.length) rows.push({ id: 'series', title: query ? 'Mais séries encontradas' : 'Mais séries', entries: additional });
+      for (const entry of additional) shown.add(entry);
+    }
+    const count = shown.size;
     const noun = mode === 'series' ? 'série' : 'filme';
     get('vod-count').textContent = count ? count + ' ' + noun + (count === 1 ? '' : 's')
       : mode === 'series' && !seriesIndex.size
         ? (discovery || lookup ? '' : 'Nenhuma série confirmada. Busque pelo nome da série.')
       : 'Nenhum resultado para os filtros selecionados.';
-    rendered = 0;
-    list.replaceChildren();
-    appendTitles();
+    renderShelves(rows);
   }
 
   function selectMode(next) {
@@ -664,7 +812,8 @@ export function createVod(api) {
       filters.hidden = false;
       refreshLibrary();
       window.scrollTo(0, catalogScroll);
-      const replacement = [...catalog.querySelectorAll('.vod-card')].find(button =>
+      const origin = get(selectedButton?.closest('.vod-shelf')?.id) ?? catalog;
+      const replacement = [...origin.querySelectorAll('.vod-card')].find(button =>
         button.dataset.vodName === selectedButton?.dataset.vodName
       );
       const focus = selectedButton?.isConnected ? selectedButton : replacement ?? get('vod-title');
@@ -871,13 +1020,12 @@ export function createVod(api) {
     historyList.replaceChildren();
     history.hidden = true;
     setAccount('');
-    results = [];
-    rendered = 0;
+    shelfScope = '';
     selectedButton = null;
     search.value = '';
     status.textContent = '';
     get('vod-count').textContent = '';
-    list.replaceChildren();
+    clearShelves();
     category.replaceChildren();
   }
 
@@ -895,7 +1043,6 @@ export function createVod(api) {
     scheduleSearch();
   });
   retry.addEventListener('click', loadCatalog);
-  get('vod-more').addEventListener('click', () => appendTitles()?.querySelector('button').focus());
   get('vod-back').addEventListener('click', () => closeDetails(true));
   listToggle.addEventListener('click', () => {
     if (detailItem) toggleSaved(detailItem, listToggle);

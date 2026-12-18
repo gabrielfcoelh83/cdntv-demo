@@ -1,6 +1,6 @@
 import { showChannel, stopGuide, readPrograms, guideLifetime } from './guide.js';
 import { createTimeline } from './timeline.js?v=2';
-import { createVod } from './vod.js?v=2';
+import { createVod } from './vod.js?v=3';
 import { createPlayback, createPlaybackPreferences } from './playback.js?v=2';
 import { createAssistant } from './assistant.js?v=4';
 

@@ -10,10 +10,10 @@
   <link rel="preload" as="font" href="./roboto.woff2" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./timeline.css">
-  <link rel="stylesheet" href="./vod.css">
+  <link rel="stylesheet" href="./vod.css?v=2">
   <link rel="stylesheet" href="./assistant.css?v=2">
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.16/dist/hls.min.js"></script>
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </head>
 <body>
   <header class="top">
@@ -149,17 +149,16 @@
       <button class="secondary" id="vod-retry" type="button" hidden>Tentar novamente</button>
       <div id="vod-catalog">
         <section class="vod-shelf" id="vod-continue" hidden aria-labelledby="vod-continue-title">
-          <h2 id="vod-continue-title">Continuar assistindo</h2>
+          <div class="vod-shelf-head"><h2 id="vod-continue-title">Continuar assistindo</h2></div>
           <ul class="vod-shelf-list" id="vod-continue-list"></ul>
         </section>
         <section class="vod-shelf" id="vod-my-list" hidden aria-labelledby="vod-my-list-title">
-          <h2 id="vod-my-list-title">Minha Lista</h2>
+          <div class="vod-shelf-head"><h2 id="vod-my-list-title">Minha Lista</h2></div>
           <ul class="vod-shelf-list" id="vod-my-list-items"></ul>
         </section>
         <p id="vod-count" class="message" role="status"></p>
         <p id="vod-series-status" class="message" role="status"></p>
-        <ul id="vod-items"></ul>
-        <button id="vod-more" class="secondary" type="button" hidden>Carregar mais</button>
+        <div id="vod-items"></div>
       </div>
       <section id="vod-details" hidden aria-labelledby="vod-detail-title">
         <button id="vod-back" type="button" class="round" aria-label="Voltar ao catálogo de Streaming">
@@ -337,6 +336,12 @@
       <button class="assistant-send" type="submit">Buscar</button>
     </form>
   </dialog>
+  <template id="vod-category-shelf-template">
+    <section class="vod-shelf vod-category-shelf">
+      <div class="vod-shelf-head"><h2></h2></div>
+      <ul class="vod-shelf-list"></ul>
+    </section>
+  </template>
   <template id="playback-controls-template">
     <div class="playback-tools" hidden>
       <details class="playback-settings" hidden>

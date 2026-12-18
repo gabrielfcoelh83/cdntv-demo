@@ -330,7 +330,8 @@ video { display: block; width: 100%; max-height: 65svh; aspect-ratio: 16 / 9; ob
 .playback-options label::after { position: absolute; right: .9rem; bottom: 1.2rem; pointer-events: none; }
 .playback-options select { min-height: 2.65rem; border-radius: .45rem; text-overflow: ellipsis; }
 .playback-options select:disabled { color: var(--muted); cursor: default; }
-.playback-retry { min-height: 2.75rem; padding-block: .55rem; }
+.playback-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.playback-actions .secondary { min-height: 2.75rem; padding-block: .55rem; }
 #player-status { padding: .9rem var(--page); text-align: center; }
 .playing-info { display: grid; gap: 2rem; grid-template-columns: minmax(10rem, .8fr) 2fr auto; align-items: center; padding: 1.5rem var(--page); background: var(--surface); }
 .channel-info h1 { font-size: 1.6rem; margin-top: .45rem; }

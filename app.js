@@ -1,7 +1,7 @@
 import { showChannel, stopGuide, readPrograms, guideLifetime } from './guide.js';
 import { createTimeline } from './timeline.js?v=2';
-import { createVod } from './vod.js?v=3';
-import { createPlayback, createPlaybackPreferences } from './playback.js?v=2';
+import { createVod } from './vod.js?v=4';
+import { createPlayback, createPlaybackPreferences } from './playback.js?v=3';
 import { createAssistant } from './assistant.js?v=4';
 
 const demoOrigin = 'https://demo.cdn.tv.br';
@@ -21,7 +21,9 @@ let favoriteIds = new Set();
 
 const rail = get('channels');
 const playbackPreferences = createPlaybackPreferences();
-const livePlayback = createPlayback(video, get('player-status'), { live: true, preferences: playbackPreferences });
+const livePlayback = createPlayback(video, get('player-status'), {
+  live: true, preferences: playbackPreferences, openChannels: openChannelDrawer,
+});
 const vodPlayback = createPlayback(get('vod-video'), get('vod-playback-status'), { preferences: playbackPreferences });
 const favoritesRail = get('favorite-channels');
 const favoritesSection = get('favorites-section');
@@ -312,7 +314,7 @@ function drawerChannel(channel) {
     channelDrawer.close();
     closeTimeline();
     closeVod();
-    if (!playing || channel !== selected) play(channel);
+    if (!playing || channel !== selected || livePlayback.failed) play(channel);
     video.focus({ preventScroll: true });
   });
   row.append(button);

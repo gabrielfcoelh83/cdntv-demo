@@ -1,5 +1,6 @@
 const get = id => document.getElementById(id);
 const shelfBatch = 16;
+const categoryPageSize = 24;
 const saveInterval = 5000;
 const episodeMarker = /s\d{1,2}[._-]*e\d{1,3}|(?:^|[._-])ep\d{1,3}|epis[oó]dio|episode/i;
 const clean = value => typeof value === 'string' ? value.trim() : '';
@@ -31,7 +32,7 @@ function connectShelf(section, track, hasMore = () => false, append = () => {}) 
   const previous = arrow('Ver títulos anteriores', 0xea60);
   const next = arrow('Ver mais títulos', 0xea61);
   controls.append(previous, next);
-  header.append(controls);
+  (header.querySelector('.vod-shelf-actions') ?? header).append(controls);
 
   function update(advance = false) {
     if (!track.clientWidth) return;
@@ -187,6 +188,12 @@ export function createVod(api) {
   const category = get('vod-category');
   const search = get('vod-search');
   const list = get('vod-items');
+  const shelfView = get('vod-shelves');
+  const pageView = get('vod-category-page');
+  const pageTitle = get('vod-page-title');
+  const pageItems = get('vod-page-items');
+  const previousPage = get('vod-page-prev');
+  const nextPage = get('vod-page-next');
   const history = get('vod-continue');
   const historyList = get('vod-continue-list');
   const myList = get('vod-my-list');
@@ -211,6 +218,7 @@ export function createVod(api) {
   const retry = get('vod-retry');
   const video = get('vod-video');
   const playButton = get('vod-play');
+  const restartButton = get('vod-restart');
   const detailStatus = get('vod-detail-status');
   const screen = get('vod-screen');
   const nextBar = get('vod-next');
@@ -220,6 +228,7 @@ export function createVod(api) {
   let sections = null;
   let allTitles = [];
   let shelfScope = '';
+  let categoryPage = null;
   let playlist = '';
   let catalogRequest, detailRequest, selectedButton;
   let catalogScroll = 0;
@@ -241,6 +250,7 @@ export function createVod(api) {
   const savedCategories = { films: '', series: '' };
   let detailItem = null;
   let playingTitle = '';
+  let restarting = false;
   let lastSave = 0;
 
   function setAccount(username) {
@@ -374,7 +384,7 @@ export function createVod(api) {
   }
 
   function saveProgress(force = false) {
-    if (!playingTitle || video.seeking || video.ended || video.readyState < 1) return;
+    if (!playingTitle || restarting || video.seeking || video.ended || video.readyState < 1) return;
     const position = video.currentTime;
     const duration = video.duration;
     if (!Number.isFinite(position) || position < 1 || !Number.isFinite(duration) || position >= duration) return;
@@ -385,6 +395,7 @@ export function createVod(api) {
     rememberSeries(titleIndex.get(playingTitle));
     lastSave = performance.now();
     persistProgress();
+    setPlayLabel(detailItem);
   }
 
   function renderHistory() {
@@ -399,6 +410,7 @@ export function createVod(api) {
   function setPlayLabel(item) {
     const entry = progress.get(item?.name);
     playLabel.textContent = entry ? 'Retomar em ' + formatPosition(entry.position) : 'Assistir agora';
+    restartButton.hidden = !playlist || !entry;
   }
 
   function poster(img, item) {
@@ -469,6 +481,17 @@ export function createVod(api) {
     const track = section.querySelector('ul');
     track.id = section.id + '-list';
     track.setAttribute('aria-labelledby', heading.id);
+    const viewAll = section.querySelector('.vod-view-all');
+    viewAll.setAttribute('aria-label', 'Ver todos em ' + title);
+    viewAll.addEventListener('click', () => {
+      categoryPage = { id, title, number: 1, scroll: window.scrollY };
+      shelfView.hidden = true;
+      filters.hidden = true;
+      pageView.hidden = false;
+      renderCategoryPage();
+      pageTitle.focus({ preventScroll: true });
+      pageView.scrollIntoView({ block: 'start' });
+    });
     const saved = shelfPositions.get(id);
     let rendered = 0;
 
@@ -528,6 +551,53 @@ export function createVod(api) {
         focused.dataset.vodName && button.dataset.vodName === focused.dataset.vodName
         || focused.dataset.vodSavedId && button.dataset.vodSavedId === focused.dataset.vodSavedId);
       (replacement ?? search).focus({ preventScroll: true });
+    }
+  }
+
+  function renderCategoryPage() {
+    if (!categoryPage) return;
+    const entries = shelves.get(categoryPage.id)?.entries ?? [];
+    const pages = Math.max(1, Math.ceil(entries.length / categoryPageSize));
+    categoryPage.number = Math.min(categoryPage.number, pages);
+    const number = categoryPage.number;
+    if (categoryPage.renderedEntries === entries && categoryPage.renderedNumber === number) return;
+
+    pageTitle.textContent = categoryPage.title;
+    const noun = mode === 'series' ? (entries.length === 1 ? 'série' : 'séries')
+      : (entries.length === 1 ? 'filme' : 'filmes');
+    const query = search.value.trim();
+    get('vod-page-count').textContent = entries.length + ' ' + noun + (query ? ' para “' + query + '”' : '');
+    get('vod-pagination').hidden = pages < 2;
+    get('vod-page-number').textContent = 'Página ' + number + ' de ' + pages;
+    previousPage.disabled = number === 1;
+    nextPage.disabled = number === pages;
+    const start = (number - 1) * categoryPageSize;
+    pageItems.replaceChildren(...entries.slice(start, start + categoryPageSize)
+      .map(({ item, series }) => card(item, null, series)));
+    categoryPage.renderedEntries = entries;
+    categoryPage.renderedNumber = number;
+  }
+
+  function changeCategoryPage(direction, button) {
+    if (!categoryPage || button.disabled) return;
+    categoryPage.number += direction;
+    renderCategoryPage();
+    if (button.disabled) (direction > 0 ? previousPage : nextPage).focus({ preventScroll: true });
+    pageView.scrollIntoView({ block: 'start' });
+  }
+
+  function closeCategoryPage(restoreFocus = false) {
+    if (!categoryPage) return;
+    const { id, scroll } = categoryPage;
+    categoryPage = null;
+    pageView.hidden = true;
+    pageItems.replaceChildren();
+    shelfView.hidden = false;
+    if (restoreFocus) {
+      filters.hidden = false;
+      window.scrollTo(0, scroll);
+      const button = shelves.get(id)?.section.querySelector('.vod-view-all');
+      (button ?? get('vod-title')).focus({ preventScroll: true });
     }
   }
 
@@ -715,6 +785,7 @@ export function createVod(api) {
         ? (discovery || lookup ? '' : 'Nenhuma série confirmada. Busque pelo nome da série.')
       : 'Nenhum resultado para os filtros selecionados.';
     renderShelves(rows);
+    renderCategoryPage();
   }
 
   function selectMode(next) {
@@ -801,6 +872,7 @@ export function createVod(api) {
     detailRequest?.abort();
     saveProgress(true);
     playingTitle = '';
+    restarting = false;
     if (!screen.hidden) api.stop();
     screen.hidden = true;
     nextBar.hidden = true;
@@ -809,10 +881,10 @@ export function createVod(api) {
     details.hidden = true;
     if (restoreFocus) {
       catalog.hidden = false;
-      filters.hidden = false;
+      filters.hidden = Boolean(categoryPage);
       refreshLibrary();
       window.scrollTo(0, catalogScroll);
-      const origin = get(selectedButton?.closest('.vod-shelf')?.id) ?? catalog;
+      const origin = categoryPage ? pageItems : get(selectedButton?.closest('.vod-shelf')?.id) ?? catalog;
       const replacement = [...origin.querySelectorAll('.vod-card')].find(button =>
         button.dataset.vodName === selectedButton?.dataset.vodName
       );
@@ -884,16 +956,19 @@ export function createVod(api) {
       : '';
   }
 
-  function startPlayback({ focus = true, scroll = true } = {}) {
+  function startPlayback({ fromBeginning = false, focus = true, scroll = true } = {}) {
     if (!playlist || !detailItem) return;
     try {
       saveProgress(true);
-      const saved = progress.get(detailItem.name);
-      playingTitle = detailItem.name;
-      lastSave = performance.now();
+      const position = fromBeginning ? 0 : progress.get(detailItem.name)?.position ?? 0;
+      playingTitle = '';
+      restarting = false;
       screen.hidden = false;
       renderNextEpisode();
-      api.play(playlist, saved?.position ?? 0);
+      api.play(playlist, position);
+      playingTitle = detailItem.name;
+      restarting = fromBeginning;
+      lastSave = performance.now();
       if (scroll) video.scrollIntoView({ block: 'nearest' });
       if (focus) video.focus({ preventScroll: true });
     } catch (error) {
@@ -959,6 +1034,7 @@ export function createVod(api) {
       } else if (clean(result?.playlist) && String(result.available).toLowerCase() !== 'false') {
         playlist = result.playlist;
         playButton.hidden = false;
+        setPlayLabel(item);
         detailStatus.textContent = '';
         if (nextPlayback) startPlayback(nextPlayback);
       } else {
@@ -998,6 +1074,7 @@ export function createVod(api) {
     discovery = null;
     cancelLookup();
     closeDetails();
+    closeCategoryPage();
     filters.hidden = true;
     panel.hidden = true;
   }
@@ -1043,6 +1120,9 @@ export function createVod(api) {
     scheduleSearch();
   });
   retry.addEventListener('click', loadCatalog);
+  get('vod-category-back').addEventListener('click', () => closeCategoryPage(true));
+  previousPage.addEventListener('click', () => changeCategoryPage(-1, previousPage));
+  nextPage.addEventListener('click', () => changeCategoryPage(1, nextPage));
   get('vod-back').addEventListener('click', () => closeDetails(true));
   listToggle.addEventListener('click', () => {
     if (detailItem) toggleSaved(detailItem, listToggle);
@@ -1051,6 +1131,13 @@ export function createVod(api) {
   video.addEventListener('timeupdate', () => saveProgress());
   video.addEventListener('pause', () => saveProgress(true));
   video.addEventListener('seeked', () => saveProgress(true));
+  video.addEventListener('playing', () => {
+    if (!restarting || !playingTitle || video.paused || video.readyState < 2) return;
+    restarting = false;
+    progress.delete(playingTitle);
+    persistProgress();
+    setPlayLabel(detailItem);
+  });
   video.addEventListener('ended', () => {
     if (!playingTitle || playingTitle !== detailItem?.name || !video.ended) return;
     progress.delete(playingTitle);
@@ -1066,6 +1153,7 @@ export function createVod(api) {
   window.addEventListener('pagehide', () => saveProgress(true));
 
   playButton.addEventListener('click', () => startPlayback());
+  restartButton.addEventListener('click', () => startPlayback({ fromBeginning: true }));
   nextButton.addEventListener('click', () => advanceEpisode());
 
   return { open, close, reset, setAccount, findTitles, openTitle };

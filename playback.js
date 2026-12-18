@@ -116,12 +116,13 @@ function setOptions(select, tracks, selected) {
   select.closest('label').hidden = tracks.length === 0;
 }
 
-export function createPlayback(media, status, { live = false, preferences }) {
+export function createPlayback(media, status, { live = false, preferences, openChannels }) {
   const controls = document.getElementById('playback-controls-template').content.firstElementChild.cloneNode(true);
   const menu = controls.querySelector('details');
   const badge = controls.querySelector('[data-resolution]');
   const selects = Object.fromEntries(Array.from(controls.querySelectorAll('select'), select => [select.dataset.track, select]));
-  const retry = controls.querySelector('button');
+  const retry = controls.querySelector('.playback-retry');
+  const channels = controls.querySelector('.playback-channels');
   media.after(controls);
 
   let source = null;
@@ -154,6 +155,7 @@ export function createPlayback(media, status, { live = false, preferences }) {
     menu.open = false;
     menu.hidden = true;
     retry.hidden = true;
+    channels.hidden = true;
     controls.hidden = true;
     status.textContent = '';
   }
@@ -268,11 +270,15 @@ export function createPlayback(media, status, { live = false, preferences }) {
     }, delay);
   }
 
-  function fail(connection, recoverable = true) {
+  function fail(connection, recoverable = true, message = 'Não foi possível reproduzir o vídeo.') {
     if (!connection || connection !== active || media.ended) return;
     rememberPosition();
     disconnect();
     menu.hidden = true;
+    if (openChannels) {
+      channels.hidden = false;
+      controls.hidden = false;
+    }
     if (recoverable && source.retries < retryDelays.length) {
       source.pending = true;
       scheduleRetry(retryDelays[source.retries]);
@@ -281,7 +287,7 @@ export function createPlayback(media, status, { live = false, preferences }) {
     menu.open = false;
     retry.hidden = false;
     controls.hidden = false;
-    status.textContent = 'Não foi possível reproduzir o vídeo.';
+    status.textContent = message;
   }
 
   function connect() {
@@ -344,7 +350,7 @@ export function createPlayback(media, status, { live = false, preferences }) {
         begin();
       };
     } else {
-      status.textContent = 'Este navegador não conseguiu carregar o vídeo HLS.';
+      fail(connection, false, 'Este navegador não conseguiu carregar o vídeo HLS.');
     }
   }
 
@@ -375,7 +381,10 @@ export function createPlayback(media, status, { live = false, preferences }) {
     }
   });
   media.addEventListener('playing', () => {
-    if (active?.ready) status.textContent = '';
+    if (active?.ready && !media.paused) {
+      status.textContent = '';
+      channels.hidden = true;
+    }
     clearStall();
   });
   media.addEventListener('waiting', watchStall);
@@ -418,6 +427,10 @@ export function createPlayback(media, status, { live = false, preferences }) {
     }
     media.focus({ preventScroll: true });
   });
+  if (openChannels) channels.addEventListener('click', openChannels);
 
-  return { start, stop };
+  return {
+    start, stop,
+    get failed() { return !channels.hidden; },
+  };
 }

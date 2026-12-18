@@ -5,6 +5,15 @@ const textKey = value => value.normalize('NFD').replace(/\p{M}/gu, '')
 const withoutArticle = value => value.replace(/^(?:o|a|os|as|um|uma) /, '');
 const voiceStorageKey = 'cdntv-demo:assistant:voice';
 const voiceId = voice => voice.voiceURI || voice.name;
+const channelQuestions = [
+  /^(?:qual|que) (?:e )?(?:o )?numero(?: (.*))?$/,
+  /^numero (?:da|do|de) (.+)$/,
+  /^(?:em )?(?:qual|que) (?:e )?(?:o )?canal(?: (.*))?$/,
+  /^canal (?:da|do|de) (.+)$/,
+  /^(?:tem|existe) (?:o |a )?(?:canal|emissora)(?: (.*))?$/,
+  /^onde (?:posso )?(?:encontrar|encontro|achar|acho|assistir|ver) (?:o |a )?(?:canal|emissora)(?: (.*))?$/,
+  /^(.+) (?:fica |e )?(?:(?:em )?qual (?:numero|canal)|canal quanto)$/,
+];
 
 function portugueseVoices(synthesis) {
   const voices = synthesis?.getVoices() ?? [];
@@ -24,10 +33,26 @@ function voiceLabel(voice) {
   return voice.localService ? name : name + ' (online)';
 }
 
+function channelQuestion(text) {
+  const question = text.replace(/^(?:voce )?sabe /, '')
+    .replace(/^(qual|que) que e /, '$1 e ').replace(/ no (?:demo|cdntv)$/, '');
+  for (const pattern of channelQuestions) {
+    const match = question.match(pattern);
+    if (!match) continue;
+    const reference = (match[1] ?? '')
+      .replace(/^(?:(?:posso )?(?:assistir|sintonizar|encontrar|ver)|e|passa|fica|esta|acho|encontro|tem)(?: |$)/, '')
+      .replace(/^(?:da|do|de|na|no|em) /, '');
+    const current = /^(?:esse|este|desse|deste) canal$|^(?:canal )?(?:atual|selecionado)$/.test(withoutArticle(reference));
+    const name = withoutArticle(reference).replace(/^(?:canal|emissora)(?: |$)/, '').replace(/^(?:da|do|de) /, '');
+    return { query: withoutArticle(name), current };
+  }
+  return null;
+}
+
 function readRequest(text) {
   const words = textKey(text).replace(/^(?:por favor |ei |oi |ola |teo )+/, '').replace(/ por favor$/, '');
   const articles = /^(?:o|a|os|as|um|uma) (?=(?:canal|canais|filmes?|series?|programacao|streaming|guia|grade|inicio)\b)/;
-  const action = words.replace(/^(?:eu )?(?:quero )?(?:me mostre |me diga |mostre |abrir |abra |ir para |va para |ver )/, '').replace(articles, '');
+  const action = words.replace(/^(?:eu )?(?:quero )?(?:me mostre |me diga |me diz |me fala |mostre |abrir |abra |ir para |va para |ver )/, '').replace(articles, '');
   if (/^(?:inicio|tela inicial)$/.test(action)) return { page: 'home' };
   if (/^(?:canais|canais ao vivo|tv ao vivo|ao vivo)$/.test(action)) return { page: 'channels' };
   if (action === 'streaming') return { page: 'streaming' };
@@ -36,7 +61,10 @@ function readRequest(text) {
   const schedule = action.match(/^(?:o que (?:(?:(?:esta|ta) )?passando|passa|tem|vai passar)(?: agora| hoje)?|(?:programacao|grade)(?: de hoje)?)(?: (?:no|na|do|da|de))?(?: (.*))?$/);
   if (schedule) return { schedule: true, query: (schedule[1] ?? '').replace(/^canal /, '') };
 
-  const query = action.replace(/^(?:eu )?(?:quero )?(?:procura|procure|pesquisa|pesquisar|pesquise|busca|buscar|busque|encontre|assistir|sintonizar|sintonize)(?: por| pelo| pela)? /, '').replace(articles, '');
+  const information = channelQuestion(action);
+  if (information) return { channelInfo: information };
+
+  const query = action.replace(/^(?:eu )?(?:quero )?(?:procura|procurar|procure|pesquisa|pesquisar|pesquise|busca|buscar|busque|achar|encontre|assistir|sintonizar|sintonize)(?: por| pelo| pela)? /, '').replace(articles, '');
   const [kind, ...title] = query.split(' ');
   const modes = { filme: 'films', filmes: 'films', serie: 'series', series: 'series', canal: 'channels', canais: 'channels' };
   return Object.hasOwn(modes, kind) ? { mode: modes[kind], query: title.join(' ').replace(/^(?:de|da|do) /, '') } : { query };
@@ -52,6 +80,22 @@ function findChannels(channels, query, includeCategories = false) {
     .sort((first, second) => Number(withoutArticle(second.name) === term) - Number(withoutArticle(first.name) === term))
     .slice(0, 5)
     .map(({ channel }) => channel);
+}
+
+function channelInfoMatches(channels, query) {
+  if (/^\d+$/.test(query)) {
+    return channels.filter(channel => channel.number != null && String(channel.number).trim() !== ''
+      && Number(channel.number) === Number(query));
+  }
+  const term = query.replace(/ (?:do|da|de|no|na) (?=[a-z]{2}$)/, ' ');
+  const baseName = name => name.replace(/^(?:tv|rede) /, '');
+  const names = channels.map(channel => ({ channel, name: withoutArticle(textKey(channel.name)) }));
+  const exact = names.filter(entry => entry.name === term);
+  if (exact.length) return exact.map(entry => entry.channel);
+  const base = baseName(term);
+  const equivalent = names.filter(entry => baseName(entry.name) === base);
+  if (equivalent.length) return equivalent.map(entry => entry.channel);
+  return names.filter(entry => (' ' + entry.name + ' ').includes(' ' + base + ' ')).map(entry => entry.channel);
 }
 
 export function createAssistant(api) {
@@ -145,7 +189,10 @@ export function createAssistant(api) {
     if (log.children.length > 18) log.firstElementChild.remove();
     log.scrollTop = log.scrollHeight;
     if (!fromUser) {
-      const titles = results.filter(result => !text.startsWith(result.title + '.')).slice(0, 3).map(result => result.title);
+      const titles = results
+        .filter(result => !text.startsWith(result.title + '.') && !text.startsWith(result.title + ' '))
+        .slice(0, 3)
+        .map(result => result.hint.startsWith('Canal ') ? result.title + ', ' + result.hint.toLocaleLowerCase('pt-BR') : result.title);
       if (results.length === 1 && text === 'Canais encontrados.') {
         const channel = results[0];
         lastReply = 'Encontrei ' + channel.title + ', ' + channel.hint.toLocaleLowerCase('pt-BR') + '.';
@@ -161,6 +208,27 @@ export function createAssistant(api) {
     hint: channel.number != null ? 'Canal ' + channel.number : 'Ao vivo',
     action,
   });
+
+  function showChannelInfo({ query, current }) {
+    if (!query && !current) {
+      message('De qual canal você quer saber o número?');
+      return;
+    }
+    const matches = current ? [api.selected()].filter(Boolean) : channelInfoMatches(api.channels(), query);
+    if (!matches.length) {
+      message('Não encontrei esse canal no catálogo do demo.');
+      return;
+    }
+    const results = matches.slice(0, 5).map(channel => stationResult(channel));
+    if (matches.length > 1) {
+      message('Encontrei mais de um canal. Confira os números abaixo.', results);
+      return;
+    }
+    const [channel] = matches;
+    const number = String(channel.number ?? '').trim();
+    message(number ? channel.name + ' é o canal ' + number + '.'
+      : channel.name + ' está disponível, mas o demo não informa o número.', results);
+  }
 
   async function showSchedule(query, signal) {
     const channels = query ? findChannels(api.channels(), query) : [api.selected()].filter(Boolean);
@@ -202,6 +270,10 @@ export function createAssistant(api) {
     try {
       if (command.page) {
         go(api.pages[command.page]);
+        return;
+      }
+      if (command.channelInfo) {
+        showChannelInfo(command.channelInfo);
         return;
       }
       if (command.schedule) {

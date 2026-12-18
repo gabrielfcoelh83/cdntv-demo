@@ -317,7 +317,7 @@ function drawerChannel(channel) {
     if (!playing || channel !== selected || livePlayback.failed) play(channel);
     video.focus({ preventScroll: true });
   });
-  row.append(button);
+  row.append(button, favoriteButton(channel));
   return row;
 }
 

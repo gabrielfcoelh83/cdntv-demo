@@ -510,6 +510,14 @@ dialog::backdrop { background: #04050fc4; }
 .channel-drawer-results { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #channel-drawer-count { padding: .3rem .25rem .55rem; color: var(--muted); font-size: .83rem; }
 #channel-drawer-list { list-style: none; overscroll-behavior: contain; }
+#channel-drawer-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .25rem;
+}
+#channel-drawer-list .favorite-toggle:hover,
+#channel-drawer-list .favorite-toggle[aria-pressed="true"] { background: #3c2635; }
 .drawer-channel {
   display: grid;
   grid-template-columns: 1.7rem 2rem minmax(0, 1fr) .55rem;

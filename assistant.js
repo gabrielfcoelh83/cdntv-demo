@@ -1,0 +1,295 @@
+import { programTime } from './guide.js';
+
+const textKey = value => value.normalize('NFD').replace(/\p{M}/gu, '')
+  .toLocaleLowerCase('pt-BR').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+function readRequest(text) {
+  const words = textKey(text).replace(/^(?:por favor |ei |oi |ola |teo )+/, '').replace(/ por favor$/, '');
+  const articles = /^(?:o|a|os|as|um|uma) (?=(?:canal|canais|filmes?|series?|programacao|streaming|guia|grade|inicio)\b)/;
+  const action = words.replace(/^(?:eu )?(?:quero )?(?:me mostre |me diga |mostre |abrir |abra |ir para |va para |ver )/, '').replace(articles, '');
+  if (/^(?:inicio|tela inicial)$/.test(action)) return { page: 'home' };
+  if (/^(?:canais|canais ao vivo|tv ao vivo|ao vivo)$/.test(action)) return { page: 'channels' };
+  if (action === 'streaming') return { page: 'streaming' };
+  if (/^(?:programacao|guia|grade)(?: de hoje| da tv)?$/.test(action)) return { page: 'guide' };
+
+  const schedule = action.match(/^(?:o que (?:(?:(?:esta|ta) )?passando|passa|tem|vai passar)(?: agora| hoje)?|(?:programacao|grade)(?: de hoje)?)(?: (?:no|na|do|da|de))?(?: (.*))?$/);
+  if (schedule) return { schedule: true, query: (schedule[1] ?? '').replace(/^canal /, '') };
+
+  const query = action.replace(/^(?:eu )?(?:quero )?(?:procura|procure|pesquisa|pesquisar|pesquise|busca|buscar|busque|encontre|assistir|sintonizar|sintonize)(?: por| pelo| pela)? /, '').replace(articles, '');
+  const [kind, ...title] = query.split(' ');
+  const modes = { filme: 'films', filmes: 'films', serie: 'series', series: 'series', canal: 'channels', canais: 'channels' };
+  return Object.hasOwn(modes, kind) ? { mode: modes[kind], query: title.join(' ').replace(/^(?:de|da|do) /, '') } : { query };
+}
+
+function findChannels(channels, query, includeCategories = false) {
+  const numeric = /^\d+$/.test(query);
+  return channels
+    .map(channel => ({ channel, name: textKey(channel.name) }))
+    .filter(({ channel, name }) => numeric ? String(channel.number) === query
+      : name.includes(query) || (includeCategories && [...channel.groups].some(group => textKey(group).includes(query))))
+    .sort((first, second) => Number(second.name === query) - Number(first.name === query))
+    .slice(0, 5)
+    .map(({ channel }) => channel);
+}
+
+export function createAssistant(api) {
+  const get = id => document.getElementById(id);
+  const launcher = get('assistant-open');
+  const dialog = get('assistant');
+  const log = get('assistant-log');
+  const input = get('assistant-query');
+  const status = get('assistant-status');
+  const microphone = get('assistant-mic');
+  const speakControl = get('assistant-speaker');
+  const quickActions = get('assistant-quick');
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition;
+  let request;
+  let speak = false;
+  let lastReply = '';
+
+  const go = action => {
+    dialog.close();
+    action();
+  };
+
+  function say(text) {
+    if (!speak || !window.speechSynthesis || !text) return;
+    speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'pt-BR';
+    speechSynthesis.speak(utterance);
+  }
+
+  function message(text, results = [], fromUser = false) {
+    const item = document.createElement('li');
+    item.className = fromUser ? 'assistant-turn user' : 'assistant-turn';
+    const paragraph = document.createElement('p');
+    paragraph.textContent = text;
+    item.append(paragraph);
+    if (results.length) {
+      const list = document.createElement('ul');
+      list.className = 'assistant-results';
+      for (const result of results) {
+        const row = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        const label = document.createElement('span');
+        label.textContent = result.title;
+        const hint = document.createElement('small');
+        hint.textContent = result.hint;
+        button.append(label, hint);
+        button.addEventListener('click', result.action);
+        row.append(button);
+        list.append(row);
+      }
+      item.append(list);
+    }
+    log.append(item);
+    if (log.children.length > 18) log.firstElementChild.remove();
+    log.scrollTop = log.scrollHeight;
+    if (!fromUser) {
+      const titles = results.filter(result => !text.startsWith(result.title + '.')).slice(0, 3).map(result => result.title);
+      lastReply = titles.length ? text + ' ' + titles.join(', ') + '.' : text;
+      say(lastReply);
+    }
+  }
+
+  const stationResult = (channel, action = () => go(() => api.watch(channel))) => ({
+    title: channel.name,
+    hint: channel.number != null ? 'Canal ' + channel.number : 'Ao vivo',
+    action,
+  });
+
+  async function showSchedule(query, signal) {
+    const channels = query ? findChannels(api.channels(), query) : [api.selected()].filter(Boolean);
+    if (!channels.length) {
+      message('Diga o nome de um canal para consultar a programação.');
+      return;
+    }
+    if (channels.length > 1 && textKey(channels[0].name) !== query) {
+      message('De qual canal você quer a programação?', channels.map(channel => stationResult(channel,
+        () => void submit('Programação de ' + channel.name))));
+      return;
+    }
+    const [channel] = channels;
+    if (!channel.guide) {
+      message('O demo não tem programação para ' + channel.name + '.');
+      return;
+    }
+    const programs = await api.guide(channel);
+    if (signal.aborted) return;
+    const now = Date.now();
+    const current = programs.findLast(item => item.start <= now && now < item.stop);
+    const next = programs.find(item => item.start > now);
+    const summary = [current && ('Agora, ' + current.title + ' (' + programTime(current) + ').'),
+      next && ('A seguir, ' + next.title + ' (' + programTime(next) + ').')].filter(Boolean).join(' ');
+    message(channel.name + '. ' + (summary || 'Sem informação para este horário.'), [stationResult(channel)]);
+  }
+
+  async function submit(value) {
+    const prompt = value.trim().slice(0, 120);
+    if (!textKey(prompt) || !dialog.open) return;
+    request?.abort();
+    const task = new AbortController();
+    request = task;
+    input.value = '';
+    quickActions.hidden = true;
+    message(prompt, [], true);
+    status.textContent = '';
+    const command = readRequest(prompt);
+    try {
+      if (command.page) {
+        go(api.pages[command.page]);
+        return;
+      }
+      if (command.schedule) {
+        status.textContent = 'Consultando programação…';
+        await showSchedule(command.query, task.signal);
+        return;
+      }
+      const { query, mode } = command;
+      const channels = mode === 'films' || mode === 'series' ? [] : findChannels(api.channels(), query, mode === 'channels');
+      const stations = channels.map(channel => stationResult(channel));
+      if (mode === 'channels' || stations.some(result => textKey(result.title) === query) || /^\d+$/.test(query)) {
+        message(stations.length ? 'Canais encontrados.' : 'Não encontrei esse canal.', stations);
+        return;
+      }
+      if (!api.hasStreaming()) {
+        message(stations.length ? 'Encontrei estes canais.' : 'Não encontrei canais. O Streaming não está habilitado para esta conta.', stations);
+        return;
+      }
+      if (query.length < 2 && !mode) {
+        message('Digite o nome de um canal, filme ou série.');
+        return;
+      }
+      status.textContent = 'Buscando no catálogo…';
+      let titles = [];
+      try {
+        titles = await api.findTitles(query, mode, task.signal);
+      } catch (error) {
+        if (!stations.length) throw error;
+      }
+      if (task.signal.aborted) return;
+      const results = [...stations, ...titles.map(title => ({
+        title: title.title,
+        hint: title.series ? 'Série' : 'Filme',
+        action: () => go(() => api.openTitle(title.item)),
+      }))];
+      message(results.length ? (results.length === 1 ? 'Encontrei este resultado.' : 'Encontrei estes resultados.')
+        : 'Não encontrei resultados. Tente outro título ou nome de canal.', results);
+    } catch {
+      if (!task.signal.aborted) message('O demo não respondeu à busca. Tente novamente em instantes.');
+    } finally {
+      if (request === task) {
+        request = null;
+        status.textContent = '';
+      }
+    }
+  }
+
+  function showMicrophone(listening) {
+    microphone.setAttribute('aria-pressed', String(listening));
+    microphone.setAttribute('aria-label', listening ? 'Parar de ouvir' : 'Buscar por voz');
+    microphone.title = listening ? 'Parar de ouvir' : 'Buscar por voz';
+    dialog.classList.toggle('listening', listening);
+  }
+
+  microphone.hidden = !SpeechRecognition;
+  speakControl.hidden = !window.speechSynthesis;
+  microphone.addEventListener('click', () => {
+    if (recognition) {
+      recognition.stop();
+      return;
+    }
+    request?.abort();
+    request = null;
+    status.textContent = '';
+    const voice = new SpeechRecognition();
+    recognition = voice;
+    voice.lang = 'pt-BR';
+    voice.interimResults = false;
+    voice.onstart = () => {
+      showMicrophone(true);
+      status.textContent = 'Ouvindo…';
+    };
+    voice.onresult = event => {
+      if (recognition !== voice || !dialog.open) return;
+      const transcript = event.results[0]?.[0]?.transcript ?? '';
+      if (transcript.trim()) void submit(transcript);
+    };
+    voice.onerror = event => {
+      if (recognition !== voice || !dialog.open) return;
+      if (event.error === 'aborted') return;
+      status.textContent = event.error === 'not-allowed'
+        ? 'Permita o microfone para falar ou digite sua busca.'
+        : 'Não consegui ouvir. Tente novamente ou digite sua busca.';
+    };
+    voice.onend = () => {
+      if (recognition !== voice) return;
+      recognition = undefined;
+      showMicrophone(false);
+      if (status.textContent === 'Ouvindo…') status.textContent = '';
+    };
+    try {
+      voice.start();
+    } catch {
+      recognition = undefined;
+      status.textContent = 'A busca por voz está indisponível. Você pode digitar.';
+    }
+  });
+
+  speakControl.addEventListener('click', () => {
+    speak = !speak;
+    speakControl.setAttribute('aria-pressed', String(speak));
+    if (speak) say(lastReply);
+    else speechSynthesis.cancel();
+  });
+  launcher.addEventListener('click', () => {
+    dialog.showModal();
+    input.focus();
+  });
+  get('assistant-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+      dialog.close();
+    }
+  });
+  dialog.addEventListener('close', () => {
+    request?.abort();
+    request = null;
+    recognition?.abort();
+    recognition = undefined;
+    showMicrophone(false);
+    if (speak) speechSynthesis.cancel();
+    status.textContent = '';
+  });
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'Escape') event.stopPropagation();
+  });
+  get('assistant-form').addEventListener('submit', event => {
+    event.preventDefault();
+    void submit(input.value);
+  });
+  quickActions.addEventListener('click', event => {
+    const button = event.target.closest('[data-assistant-prompt]');
+    if (button) void submit(button.dataset.assistantPrompt);
+  });
+
+  return {
+    setAvailable(enabled) {
+      launcher.hidden = !enabled;
+      if (enabled) return;
+      if (dialog.open) dialog.close();
+      if (speak) speechSynthesis.cancel();
+      speak = false;
+      speakControl.setAttribute('aria-pressed', 'false');
+      input.value = '';
+      log.replaceChildren();
+      lastReply = '';
+      quickActions.hidden = false;
+    },
+  };
+}

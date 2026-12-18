@@ -1,7 +1,8 @@
 import { showChannel, stopGuide, readPrograms, guideLifetime } from './guide.js';
 import { createTimeline } from './timeline.js';
-import { createVod } from './vod.js';
+import { createVod } from './vod.js?v=2';
 import { createPlayback, createPlaybackPreferences } from './playback.js?v=2';
+import { createAssistant } from './assistant.js';
 
 const demoOrigin = 'https://demo.cdn.tv.br';
 const get = (id) => document.getElementById(id);
@@ -136,6 +137,26 @@ const vod = createVod({
     vodPlayback.start(url, authorizedUrl, startPosition);
   },
   stop: vodPlayback.stop,
+});
+
+const assistant = createAssistant({
+  channels: () => catalog,
+  selected: () => selected,
+  guide: fetchGuide,
+  hasStreaming: () => Boolean(vodAccount),
+  findTitles: vod.findTitles,
+  watch(channel) {
+    closeVod();
+    closeTimeline();
+    if (!playing || selected !== channel) play(channel);
+    video.focus({ preventScroll: true });
+  },
+  async openTitle(item) {
+    const token = sessionToken;
+    await openVod();
+    if (token === sessionToken && !get('vod').hidden) vod.openTitle(item);
+  },
+  pages: { home, channels: openChannelDrawer, streaming: openVod, guide: openTimeline },
 });
 
 function demoUrl(path) {
@@ -475,7 +496,7 @@ function openVod() {
   get('watch').hidden = true;
   get('home-button').removeAttribute('aria-current');
   get('nav-vod').setAttribute('aria-current', 'page');
-  vod.open(Boolean(vodAccount));
+  return vod.open(Boolean(vodAccount));
 }
 
 function closeVod() {
@@ -591,6 +612,7 @@ form.addEventListener('submit', async (event) => {
     get('watch').hidden = false;
     get('watch-nav').hidden = false;
     get('user-controls').hidden = false;
+    assistant.setAvailable(true);
     document.body.classList.add('signed-in');
     renderChannels();
     renderFavorites();
@@ -653,6 +675,7 @@ search.addEventListener('keydown', (event) => {
 });
 
 get('logout').addEventListener('click', async () => {
+  assistant.setAvailable(false);
   home();
   vod.reset();
   playbackPreferences.setAccount('');

@@ -4,6 +4,7 @@ const saveInterval = 5000;
 const episodeMarker = /s\d{1,2}[._-]*e\d{1,3}|(?:^|[._-])ep\d{1,3}|epis[oó]dio|episode/i;
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const normalize = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
+const searchText = value => normalize(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const uniqueTitles = items => [...new Map(items.map(item => [item.name, item])).values()];
 
 function formatPosition(seconds) {
@@ -598,7 +599,7 @@ export function createVod(api) {
       seriesIndex = indexSeries(allTitles);
       migrateSavedEpisodes();
       status.textContent = '';
-      filters.hidden = false;
+      filters.hidden = !details.hidden;
       selectMode(mode);
       renderHistory();
       renderMyList();
@@ -608,6 +609,44 @@ export function createVod(api) {
       status.textContent = 'Não foi possível carregar o catálogo. ' + error.message;
       retry.hidden = false;
     }
+  }
+
+  async function findTitles(query, kind, signal) {
+    const catalogItems = allTitles.length ? allTitles : readSections(await api.catalog(signal)).flatMap(section => section.items);
+    const key = searchText(query);
+    const titleMatches = item => searchText(savedName(item) + ' ' + titleOf(item)).includes(key);
+    let candidates = uniqueTitles(catalogItems.map(resolvedItem).filter(titleMatches));
+    if (!candidates.length && key.length >= 3) {
+      const remote = await api.search(query, signal);
+      candidates = uniqueTitles((Array.isArray(remote?.vods) ? remote.vods : [])
+        .filter(item => clean(item?.name)));
+    }
+    if (signal.aborted) return [];
+    if (kind !== 'films') {
+      const episodes = candidates.filter(item => !seriesId(item) && episodeMarker.test(item.name)).slice(0, 6);
+      if (episodes.length) await verifyCandidates(episodes, signal);
+    }
+    if (signal.aborted) return [];
+
+    const groups = new Map();
+    for (const candidate of candidates.map(resolvedItem)) {
+      const id = seriesId(candidate);
+      if ((!id && kind === 'series') || (id && kind === 'films')) continue;
+      const item = id ? seriesIndex.get(id)?.[0] ?? candidate : candidate;
+      const title = savedName(item);
+      groups.set(savedId(item), { item, title, series: Boolean(id) });
+    }
+    return [...groups.values()]
+      .sort((first, second) => Number(searchText(second.title) === key) - Number(searchText(first.title) === key))
+      .slice(0, 5);
+  }
+
+  function openTitle(item) {
+    catalogScroll = window.scrollY;
+    selectedButton = null;
+    void showDetails(item);
+    detailTitle.focus({ preventScroll: true });
+    window.scrollTo(0, panel.offsetTop);
   }
 
   function closeDetails(restoreFocus = false) {
@@ -801,7 +840,7 @@ export function createVod(api) {
       void discoverSeries();
       return;
     }
-    void loadCatalog();
+    return loadCatalog();
   }
 
   function close() {
@@ -882,5 +921,5 @@ export function createVod(api) {
   playButton.addEventListener('click', () => startPlayback());
   nextButton.addEventListener('click', () => advanceEpisode());
 
-  return { open, close, reset, setAccount };
+  return { open, close, reset, setAccount, findTitles, openTitle };
 }

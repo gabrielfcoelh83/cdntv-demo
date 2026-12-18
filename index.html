@@ -11,8 +11,9 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./timeline.css">
   <link rel="stylesheet" href="./vod.css">
+  <link rel="stylesheet" href="./assistant.css">
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.16/dist/hls.min.js"></script>
-  <script type="module" src="./app.js?v=2"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </head>
 <body>
   <header class="top">
@@ -292,6 +293,44 @@
     </div>
     <p id="schedule-note" class="message" role="status"></p>
     <ol id="schedule-list" aria-label="Programas em ordem cronológica"></ol>
+  </dialog>
+  <button class="assistant-launch" type="button" id="assistant-open" hidden aria-label="Abrir o assistente Téo" aria-controls="assistant" aria-haspopup="dialog">
+    <span class="teo-face" aria-hidden="true"><span></span></span>
+    <span class="assistant-launch-label">Assistente</span>
+  </button>
+  <dialog id="assistant" aria-labelledby="assistant-name">
+    <header class="assistant-head">
+      <span class="teo-face" aria-hidden="true"><span></span></span>
+      <div class="assistant-identity">
+        <h2 id="assistant-name">Téo</h2>
+        <p>Assistente CDNTV</p>
+      </div>
+      <button class="assistant-icon" id="assistant-speaker" type="button" aria-label="Ler respostas em voz alta" aria-pressed="false" title="Ler respostas em voz alta" hidden>
+        <i class="icon" aria-hidden="true">&#xeb51;</i>
+      </button>
+      <button class="assistant-icon" id="assistant-close" type="button" aria-label="Fechar assistente" title="Fechar assistente">
+        <i class="icon" aria-hidden="true">&#xeb55;</i>
+      </button>
+    </header>
+    <div class="assistant-body">
+      <div id="assistant-quick" class="assistant-quick">
+        <p>O que você quer assistir?</p>
+        <div class="assistant-chips">
+          <button type="button" data-assistant-prompt="TV ao vivo">TV ao vivo</button>
+          <button type="button" data-assistant-prompt="Buscar filmes">Buscar filmes</button>
+          <button type="button" data-assistant-prompt="Programação">Programação</button>
+        </div>
+      </div>
+      <ol id="assistant-log" aria-label="Conversa com Téo" role="log" aria-live="polite"></ol>
+    </div>
+    <p id="assistant-status" class="assistant-status" role="status"></p>
+    <form id="assistant-form" class="assistant-form">
+      <input id="assistant-query" type="text" maxlength="120" placeholder="Canal, filme, série…" aria-label="Pesquisar com Téo" autocomplete="off">
+      <button class="assistant-icon" id="assistant-mic" type="button" aria-label="Buscar por voz" title="Buscar por voz" aria-pressed="false" hidden>
+        <i class="icon" aria-hidden="true">&#xeaf0;</i>
+      </button>
+      <button class="assistant-send" type="submit">Buscar</button>
+    </form>
   </dialog>
   <template id="playback-controls-template">
     <div class="playback-tools" hidden>

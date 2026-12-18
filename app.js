@@ -2,7 +2,7 @@ import { showChannel, stopGuide, readPrograms, guideLifetime } from './guide.js'
 import { createTimeline } from './timeline.js';
 import { createVod } from './vod.js?v=2';
 import { createPlayback, createPlaybackPreferences } from './playback.js?v=2';
-import { createAssistant } from './assistant.js';
+import { createAssistant } from './assistant.js?v=2';
 
 const demoOrigin = 'https://demo.cdn.tv.br';
 const get = (id) => document.getElementById(id);

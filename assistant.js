@@ -2,6 +2,27 @@ import { programTime } from './guide.js';
 
 const textKey = value => value.normalize('NFD').replace(/\p{M}/gu, '')
   .toLocaleLowerCase('pt-BR').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const withoutArticle = value => value.replace(/^(?:o|a|os|as|um|uma) /, '');
+const voiceStorageKey = 'cdntv-demo:assistant:voice';
+const voiceId = voice => voice.voiceURI || voice.name;
+
+function portugueseVoices(synthesis) {
+  const voices = synthesis?.getVoices() ?? [];
+  const brazilian = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang));
+  return brazilian.length ? brazilian : voices.filter(voice => /^pt(?:[-_]|$)/i.test(voice.lang));
+}
+
+function automaticVoice(voices) {
+  const local = voices.filter(voice => voice.localService);
+  return local.find(voice => /natural|neural|premium|enhanced/i.test(voice.name))
+    ?? local.find(voice => /\bMicrosoft Maria\b/i.test(voice.name))
+    ?? local.find(voice => voice.default) ?? local[0] ?? voices[0];
+}
+
+function voiceLabel(voice) {
+  const name = voice.name.replace(/\s+-\s+Portuguese\s+\(Brazil\)$/i, '');
+  return voice.localService ? name : name + ' (online)';
+}
 
 function readRequest(text) {
   const words = textKey(text).replace(/^(?:por favor |ei |oi |ola |teo )+/, '').replace(/ por favor$/, '');
@@ -22,12 +43,13 @@ function readRequest(text) {
 }
 
 function findChannels(channels, query, includeCategories = false) {
-  const numeric = /^\d+$/.test(query);
+  const term = withoutArticle(query);
+  const numeric = /^\d+$/.test(term);
   return channels
     .map(channel => ({ channel, name: textKey(channel.name) }))
-    .filter(({ channel, name }) => numeric ? String(channel.number) === query
-      : name.includes(query) || (includeCategories && [...channel.groups].some(group => textKey(group).includes(query))))
-    .sort((first, second) => Number(second.name === query) - Number(first.name === query))
+    .filter(({ channel, name }) => numeric ? String(channel.number) === term
+      : name.includes(term) || (includeCategories && [...channel.groups].some(group => textKey(group).includes(term))))
+    .sort((first, second) => Number(withoutArticle(second.name) === term) - Number(withoutArticle(first.name) === term))
     .slice(0, 5)
     .map(({ channel }) => channel);
 }
@@ -41,24 +63,58 @@ export function createAssistant(api) {
   const status = get('assistant-status');
   const microphone = get('assistant-mic');
   const speakControl = get('assistant-speaker');
+  const voiceSelect = get('assistant-voice');
   const quickActions = get('assistant-quick');
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const synthesis = window.speechSynthesis;
   let recognition;
   let request;
   let speak = false;
   let lastReply = '';
+  let chosenVoice = '';
+  try {
+    chosenVoice = localStorage.getItem(voiceStorageKey) || '';
+  } catch {
+    // Voice selection is still available for this visit.
+  }
 
   const go = action => {
     dialog.close();
     action();
   };
 
+  function showVoiceChoices() {
+    const voices = portugueseVoices(synthesis);
+    const automatic = automaticVoice(voices);
+    voiceSelect.replaceChildren(
+      new Option(automatic ? 'Automática · ' + voiceLabel(automatic) : 'Automática', ''),
+      ...voices.map(voice => new Option(voiceLabel(voice), voiceId(voice))),
+    );
+    voiceSelect.value = voices.some(voice => voiceId(voice) === chosenVoice) ? chosenVoice : '';
+    voiceSelect.closest('label').hidden = !speak || voices.length < 2;
+  }
+
   function say(text) {
-    if (!speak || !window.speechSynthesis || !text) return;
-    speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'pt-BR';
-    speechSynthesis.speak(utterance);
+    if (!speak || !synthesis || !text) return;
+    synthesis.cancel();
+    const voices = portugueseVoices(synthesis);
+    const automatic = automaticVoice(voices);
+    const voice = voices.find(option => voiceId(option) === chosenVoice) ?? automatic;
+
+    function read(option, fallback) {
+      const utterance = new SpeechSynthesisUtterance(text);
+      if (option) utterance.voice = option;
+      utterance.lang = option?.lang ?? 'pt-BR';
+      utterance.rate = 0.96;
+      if (fallback) {
+        utterance.addEventListener('error', event => {
+          if (speak && dialog.open && !['canceled', 'interrupted'].includes(event.error)) read(fallback);
+        }, { once: true });
+      }
+      synthesis.speak(utterance);
+    }
+
+    read(voice, voice !== automatic ? automatic : undefined);
   }
 
   function message(text, results = [], fromUser = false) {
@@ -90,7 +146,12 @@ export function createAssistant(api) {
     log.scrollTop = log.scrollHeight;
     if (!fromUser) {
       const titles = results.filter(result => !text.startsWith(result.title + '.')).slice(0, 3).map(result => result.title);
-      lastReply = titles.length ? text + ' ' + titles.join(', ') + '.' : text;
+      if (results.length === 1 && text === 'Canais encontrados.') {
+        const channel = results[0];
+        lastReply = 'Encontrei ' + channel.title + ', ' + channel.hint.toLocaleLowerCase('pt-BR') + '.';
+      } else {
+        lastReply = titles.length ? text + ' ' + titles.join(', ') + '.' : text;
+      }
       say(lastReply);
     }
   }
@@ -107,7 +168,7 @@ export function createAssistant(api) {
       message('Diga o nome de um canal para consultar a programação.');
       return;
     }
-    if (channels.length > 1 && textKey(channels[0].name) !== query) {
+    if (channels.length > 1 && withoutArticle(textKey(channels[0].name)) !== withoutArticle(query)) {
       message('De qual canal você quer a programação?', channels.map(channel => stationResult(channel,
         () => void submit('Programação de ' + channel.name))));
       return;
@@ -151,7 +212,8 @@ export function createAssistant(api) {
       const { query, mode } = command;
       const channels = mode === 'films' || mode === 'series' ? [] : findChannels(api.channels(), query, mode === 'channels');
       const stations = channels.map(channel => stationResult(channel));
-      if (mode === 'channels' || stations.some(result => textKey(result.title) === query) || /^\d+$/.test(query)) {
+      const term = withoutArticle(query);
+      if (mode === 'channels' || stations.some(result => withoutArticle(textKey(result.title)) === term) || /^\d+$/.test(term)) {
         message(stations.length ? 'Canais encontrados.' : 'Não encontrei esse canal.', stations);
         return;
       }
@@ -196,7 +258,7 @@ export function createAssistant(api) {
   }
 
   microphone.hidden = !SpeechRecognition;
-  speakControl.hidden = !window.speechSynthesis;
+  speakControl.hidden = !synthesis;
   microphone.addEventListener('click', () => {
     if (recognition) {
       recognition.stop();
@@ -242,8 +304,20 @@ export function createAssistant(api) {
   speakControl.addEventListener('click', () => {
     speak = !speak;
     speakControl.setAttribute('aria-pressed', String(speak));
+    showVoiceChoices();
     if (speak) say(lastReply);
-    else speechSynthesis.cancel();
+    else synthesis.cancel();
+  });
+  synthesis?.addEventListener('voiceschanged', showVoiceChoices);
+  voiceSelect.addEventListener('change', () => {
+    chosenVoice = voiceSelect.value;
+    try {
+      if (chosenVoice) localStorage.setItem(voiceStorageKey, chosenVoice);
+      else localStorage.removeItem(voiceStorageKey);
+    } catch {
+      // The choice still applies until the page closes.
+    }
+    say(lastReply || 'Oi, eu sou o Téo.');
   });
   launcher.addEventListener('click', () => {
     dialog.showModal();
@@ -263,7 +337,7 @@ export function createAssistant(api) {
     recognition?.abort();
     recognition = undefined;
     showMicrophone(false);
-    if (speak) speechSynthesis.cancel();
+    if (speak) synthesis.cancel();
     status.textContent = '';
   });
   dialog.addEventListener('keydown', event => {
@@ -283,9 +357,10 @@ export function createAssistant(api) {
       launcher.hidden = !enabled;
       if (enabled) return;
       if (dialog.open) dialog.close();
-      if (speak) speechSynthesis.cancel();
+      if (speak) synthesis.cancel();
       speak = false;
       speakControl.setAttribute('aria-pressed', 'false');
+      showVoiceChoices();
       input.value = '';
       log.replaceChildren();
       lastReply = '';

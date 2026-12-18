@@ -293,5 +293,18 @@
     <p id="schedule-note" class="message" role="status"></p>
     <ol id="schedule-list" aria-label="Programas em ordem cronológica"></ol>
   </dialog>
+  <template id="playback-controls-template">
+    <div class="playback-tools" hidden>
+      <details class="playback-settings" hidden>
+        <summary>Configurações <span data-resolution></span></summary>
+        <div class="playback-options">
+          <label>Qualidade<select data-track="quality"></select></label>
+          <label hidden>Áudio<select data-track="audio"></select></label>
+          <label hidden>Legendas<select data-track="subtitles"></select></label>
+        </div>
+      </details>
+      <button class="secondary playback-retry" type="button" hidden>Tentar novamente</button>
+    </div>
+  </template>
 </body>
 </html>

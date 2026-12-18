@@ -1,6 +1,7 @@
 import { showChannel, stopGuide, readPrograms, guideLifetime } from './guide.js';
 import { createTimeline } from './timeline.js';
 import { createVod } from './vod.js';
+import { createPlayback } from './playback.js';
 
 const demoOrigin = 'https://demo.cdn.tv.br';
 const get = (id) => document.getElementById(id);
@@ -18,7 +19,7 @@ let favoriteKey = '';
 let favoriteIds = new Set();
 
 const rail = get('channels');
-const livePlayback = createPlayback(video, get('player-status'));
+const livePlayback = createPlayback(video, get('player-status'), { live: true });
 const vodPlayback = createPlayback(get('vod-video'), get('vod-playback-status'));
 const favoritesRail = get('favorite-channels');
 const favoritesSection = get('favorites-section');
@@ -453,70 +454,6 @@ function renderFavorites() {
       .find(button => button.dataset.favoriteUid === focused.dataset.favoriteUid);
     (nearest ?? catalogStar ?? get('catalog-title')).focus();
   }
-}
-
-function createPlayback(media, status) {
-  let player = null;
-  let attempt = 0;
-
-  function stop() {
-    attempt++;
-    player?.destroy();
-    player = null;
-    media.pause();
-    if (media.hasAttribute('src')) {
-      media.removeAttribute('src');
-      media.load();
-    }
-  }
-
-  media.addEventListener('playing', () => { status.textContent = ''; });
-  media.addEventListener('error', () => { status.textContent = 'O vídeo não pôde ser reproduzido.'; });
-
-  function start(url, authorizeMedia, startPosition = 0) {
-    stop();
-    const id = attempt;
-    status.textContent = 'Carregando vídeo…';
-    const begin = () => {
-      if (id !== attempt) return;
-      media.play().catch(() => {
-        if (id === attempt) status.textContent = 'Pressione Reproduzir para iniciar.';
-      });
-    };
-
-    if (globalThis.Hls?.isSupported()) {
-      const Hls = globalThis.Hls;
-      const Loader = Hls.DefaultConfig?.loader;
-      const config = authorizeMedia && Loader ? {
-        loader: class extends Loader {
-          load(context, settings, callbacks) {
-            context.url = authorizeMedia(context.url);
-            return super.load(context, settings, callbacks);
-          }
-        },
-      } : {};
-      if (startPosition > 0) config.startPosition = startPosition;
-      player = new Hls(config);
-      player.on(globalThis.Hls.Events.MANIFEST_PARSED, begin);
-      player.on(globalThis.Hls.Events.ERROR, (_event, error) => {
-        if (error.fatal && id === attempt) status.textContent = 'Falha ao reproduzir. Tente abrir o vídeo novamente.';
-      });
-      player.loadSource(url.href);
-      player.attachMedia(media);
-    } else if (media.canPlayType('application/vnd.apple.mpegurl')) {
-      if (startPosition > 0) {
-        media.addEventListener('loadedmetadata', () => {
-          if (id === attempt && startPosition < media.duration) media.currentTime = startPosition;
-        }, { once: true });
-      }
-      media.src = url.href;
-      begin();
-    } else {
-      status.textContent = 'O navegador não conseguiu carregar o HLS. Confira a conexão ou tente no Chrome ou Safari.';
-    }
-  }
-
-  return { start, stop };
 }
 
 function play(channel) {

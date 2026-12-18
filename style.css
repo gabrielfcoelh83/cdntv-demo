@@ -280,6 +280,57 @@ label:has(select) .icon { position: absolute; right: .65rem; top: 50%; transform
 body:has(.playing) .top { position: relative; background: var(--surface); min-height: 5rem; }
 .screen { background: #030407; }
 video { display: block; width: 100%; max-height: 65svh; aspect-ratio: 16 / 9; object-fit: contain; }
+.playback-tools { padding: .55rem clamp(.8rem, 2.6vw, 2rem); }
+.playback-settings summary {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  width: fit-content;
+  min-height: 2.75rem;
+  padding: .5rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--navy);
+  cursor: pointer;
+  font-size: .92rem;
+  font-weight: 650;
+  list-style: none;
+}
+.playback-settings summary::-webkit-details-marker { display: none; }
+.playback-settings summary::after, .playback-options label::after {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+}
+.playback-settings[open] summary::after { transform: rotate(225deg); }
+.playback-settings [data-resolution] {
+  padding: .08rem .4rem;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+  color: var(--muted);
+  font-size: .78rem;
+}
+.playback-settings [data-resolution]:empty { display: none; }
+.playback-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: .8rem;
+  max-width: 41rem;
+  margin-top: .65rem;
+  padding: .8rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--surface);
+}
+.playback-settings:not([open]) .playback-options { display: none; }
+.playback-options label { position: relative; display: grid; gap: .36rem; min-width: 0; font-size: .85rem; font-weight: 600; }
+.playback-options label::after { position: absolute; right: .9rem; bottom: 1.2rem; pointer-events: none; }
+.playback-options select { min-height: 2.65rem; border-radius: .45rem; text-overflow: ellipsis; }
+.playback-options select:disabled { color: var(--muted); cursor: default; }
+.playback-retry { min-height: 2.75rem; padding-block: .55rem; }
 #player-status { padding: .9rem var(--page); text-align: center; }
 .playing-info { display: grid; gap: 2rem; grid-template-columns: minmax(10rem, .8fr) 2fr auto; align-items: center; padding: 1.5rem var(--page); background: var(--surface); }
 .channel-info h1 { font-size: 1.6rem; margin-top: .45rem; }

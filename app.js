@@ -1,7 +1,7 @@
 import { showChannel, stopGuide, readPrograms, guideLifetime } from './guide.js';
 import { createTimeline } from './timeline.js';
 import { createVod } from './vod.js';
-import { createPlayback } from './playback.js';
+import { createPlayback, createPlaybackPreferences } from './playback.js?v=2';
 
 const demoOrigin = 'https://demo.cdn.tv.br';
 const get = (id) => document.getElementById(id);
@@ -19,8 +19,9 @@ let favoriteKey = '';
 let favoriteIds = new Set();
 
 const rail = get('channels');
-const livePlayback = createPlayback(video, get('player-status'), { live: true });
-const vodPlayback = createPlayback(get('vod-video'), get('vod-playback-status'));
+const playbackPreferences = createPlaybackPreferences();
+const livePlayback = createPlayback(video, get('player-status'), { live: true, preferences: playbackPreferences });
+const vodPlayback = createPlayback(get('vod-video'), get('vod-playback-status'), { preferences: playbackPreferences });
 const favoritesRail = get('favorite-channels');
 const favoritesSection = get('favorites-section');
 const category = get('category');
@@ -579,8 +580,10 @@ form.addEventListener('submit', async (event) => {
     categoriesUrl.searchParams.set('t', sessionToken);
     catalog = readCatalog(await demoJson(categoriesUrl));
     if (!catalog.length) throw new Error('Nenhum canal ao vivo disponível para esta conta.');
-    loadFavorites(login.username || username);
-    vod.setAccount(vodAccount ? login.username || username : '');
+    const account = login.username || username;
+    playbackPreferences.setAccount(account);
+    loadFavorites(account);
+    vod.setAccount(vodAccount ? account : '');
     get('tv-favorites').setAttribute('aria-pressed', 'false');
     search.value = '';
     get('login-status').textContent = '';
@@ -652,6 +655,7 @@ search.addEventListener('keydown', (event) => {
 get('logout').addEventListener('click', async () => {
   home();
   vod.reset();
+  playbackPreferences.setAccount('');
   vodAccount = null;
   drawerList.replaceChildren();
   stopGuide();

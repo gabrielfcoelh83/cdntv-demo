@@ -2,6 +2,56 @@ const retryDelays = [1000, 3000, 7000];
 const stallTimeout = 12000;
 const stablePlayback = 10;
 const languageNames = new Intl.DisplayNames('pt-BR', { type: 'language', fallback: 'none' });
+const preferenceTypes = ['quality', 'audio', 'subtitles'];
+
+function validPreference(type, value) {
+  if (value === null) return true;
+  if (type === 'quality') return typeof value === 'string' && value.length > 0;
+  return typeof value?.key === 'string' && typeof value.language === 'string';
+}
+
+export function createPlaybackPreferences() {
+  let prefix = '';
+  let choices = {};
+  const unsaved = new Set();
+
+  function setAccount(account) {
+    prefix = account ? 'cdntv-demo:playback:' + encodeURIComponent(account) + ':' : '';
+    choices = {};
+    unsaved.clear();
+  }
+
+  function read() {
+    if (prefix) {
+      for (const type of preferenceTypes) {
+        if (unsaved.has(type)) continue;
+        try {
+          const saved = localStorage.getItem(prefix + type);
+          if (saved === null) continue;
+          const value = JSON.parse(saved);
+          if (validPreference(type, value)) choices[type] = value;
+        } catch {
+          // Playback still works when browser storage is unavailable or invalid.
+        }
+      }
+    }
+    return { ...choices };
+  }
+
+  function save(type, value) {
+    choices[type] = value;
+    if (!prefix) return;
+    try {
+      localStorage.setItem(prefix + type, JSON.stringify(value));
+      unsaved.delete(type);
+    } catch {
+      // Keep the choice in memory for this session.
+      unsaved.add(type);
+    }
+  }
+
+  return { setAccount, read, save };
+}
 
 function trackName(track, fallback) {
   const lang = track.lang ?? track.language;
@@ -28,8 +78,21 @@ function tracksAsOptions(tracks, fallback) {
   return Array.from(tracks ?? [], (track, index) => ({
     index,
     key: JSON.stringify([track.lang ?? track.language, track.name ?? track.label, track.characteristics, track.kind]),
+    language: String(track.lang ?? track.language ?? '').trim().toLowerCase().replaceAll('_', '-'),
     label: trackName(track, fallback + ' ' + (index + 1)),
   }));
+}
+
+function preferredTrack(tracks, choice) {
+  if (!choice) return undefined;
+  const exact = tracks.find(track => track.key === choice.key);
+  if (exact || !choice.language) return exact;
+  const sameLanguage = tracks.filter(track => track.language === choice.language);
+  if (sameLanguage.length === 1) return sameLanguage[0];
+  if (sameLanguage.length) return undefined;
+  const baseLanguage = choice.language.split('-')[0];
+  const related = tracks.filter(track => track.language.split('-')[0] === baseLanguage);
+  return related.length === 1 ? related[0] : undefined;
 }
 
 function levelsAsOptions(levels) {
@@ -53,7 +116,7 @@ function setOptions(select, tracks, selected) {
   select.closest('label').hidden = tracks.length === 0;
 }
 
-export function createPlayback(media, status, { live = false } = {}) {
+export function createPlayback(media, status, { live = false, preferences }) {
   const controls = document.getElementById('playback-controls-template').content.firstElementChild.cloneNode(true);
   const menu = controls.querySelector('details');
   const badge = controls.querySelector('[data-resolution]');
@@ -127,8 +190,9 @@ export function createPlayback(media, status, { live = false } = {}) {
     } else if (engine) {
       if (type === 'audio') engine.audioTrack = index;
       else {
+        if (index === -1) engine.subtitleDisplay = false;
         engine.subtitleTrack = index;
-        engine.subtitleDisplay = index !== -1;
+        if (index !== -1) engine.subtitleDisplay = true;
       }
     } else if (type === 'audio') {
       Array.from(media.audioTracks ?? []).forEach((track, offset) => { track.enabled = offset === index; });
@@ -143,15 +207,22 @@ export function createPlayback(media, status, { live = false } = {}) {
     const selection = currentTracks(connection);
     for (const type of Object.keys(selects)) {
       const choice = source.preferences[type];
-      const preferred = options[type].find(track => track.key === choice);
       if (type === 'quality') {
-        const index = preferred?.index ?? -1;
-        if (restore && preferred && connection.engine?.autoLevelEnabled) connection.engine.loadLevel = index;
+        const index = options.quality.find(level => level.key === choice)?.index ?? -1;
+        const engine = connection.engine;
+        if (restore && engine && (engine.autoLevelEnabled ? index >= 0 : engine.loadLevel !== index)) {
+          engine.loadLevel = index;
+        }
         setOptions(selects.quality, [{ index: -1, label: 'Automática' }, ...options.quality], index);
       } else {
+        const preferred = preferredTrack(options[type], choice);
         const disabled = type === 'subtitles' && choice === null;
         const index = disabled ? -1 : preferred?.index ?? selection[type];
-        if (restore && (preferred || disabled) && index !== selection[type]) changeTrack(connection, type, index);
+        const displayDiffers = type === 'subtitles' && connection.engine
+          && connection.engine.subtitleDisplay !== (index !== -1);
+        if (restore && (preferred || disabled) && (index !== selection[type] || displayDiffers)) {
+          changeTrack(connection, type, index);
+        }
         const available = type === 'subtitles' && options.subtitles.length
           ? [{ index: -1, label: 'Desativadas' }, ...options.subtitles]
           : options[type];
@@ -167,7 +238,10 @@ export function createPlayback(media, status, { live = false } = {}) {
     select.addEventListener('change', () => {
       if (!active?.ready) return;
       const index = Number(select.value);
-      source.preferences[type] = readOptions(active)[type].find(track => track.index === index)?.key ?? null;
+      const track = readOptions(active)[type].find(option => option.index === index);
+      const choice = !track ? null : type === 'quality' ? track.key : { key: track.key, language: track.language };
+      source.preferences[type] = choice;
+      preferences.save(type, choice);
       changeTrack(active, type, index);
     });
   }
@@ -245,13 +319,14 @@ export function createPlayback(media, status, { live = false } = {}) {
       const engine = new Hls(config);
       connection.engine = engine;
       const events = Hls.Events;
+      const restoreTracks = () => queueMicrotask(() => syncControls(connection, true));
       engine.on(events.MANIFEST_PARSED, begin);
       engine.on(events.LEVELS_UPDATED, () => syncControls(connection, true));
       engine.on(events.LEVEL_SWITCHED, () => syncControls(connection));
-      engine.on(events.AUDIO_TRACKS_UPDATED, () => syncControls(connection, true));
+      engine.on(events.AUDIO_TRACKS_UPDATED, restoreTracks);
       engine.on(events.AUDIO_TRACK_SWITCHED, () => syncControls(connection));
-      engine.on(events.SUBTITLE_TRACKS_UPDATED, () => syncControls(connection, true));
-      engine.on(events.SUBTITLE_TRACK_SWITCH, () => syncControls(connection));
+      engine.on(events.SUBTITLE_TRACKS_UPDATED, restoreTracks);
+      engine.on(events.SUBTITLE_TRACK_SWITCH, restoreTracks);
       engine.on(events.ERROR, (_event, error) => {
         if (!error.fatal) return;
         const httpStatus = error.response?.code;
@@ -275,7 +350,7 @@ export function createPlayback(media, status, { live = false } = {}) {
 
   function start(url, authorizeMedia, startPosition = 0) {
     stop();
-    source = { url, authorizeMedia, position: startPosition, shouldPlay: true, retries: 0, pending: false, preferences: {} };
+    source = { url, authorizeMedia, position: startPosition, shouldPlay: true, retries: 0, pending: false, preferences: preferences.read() };
     connect();
   }
 

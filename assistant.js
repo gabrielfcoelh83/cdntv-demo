@@ -1,8 +1,9 @@
-import { programTime } from './guide.js';
+import { clock, dateLabel, midnight, nextDay, programTime } from './guide.js';
 
 const textKey = value => value.normalize('NFD').replace(/\p{M}/gu, '')
   .toLocaleLowerCase('pt-BR').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const withoutArticle = value => value.replace(/^(?:o|a|os|as|um|uma) /, '');
+const stationBaseName = value => value.replace(/^(?:tv|rede) /, '');
 const voiceStorageKey = 'cdntv-demo:assistant:voice';
 const voiceId = voice => voice.voiceURI || voice.name;
 const channelQuestions = [
@@ -14,6 +15,17 @@ const channelQuestions = [
   /^onde (?:posso )?(?:encontrar|encontro|achar|acho|assistir|ver) (?:o |a )?(?:canal|emissora)(?: (.*))?$/,
   /^(.+) (?:fica |e )?(?:(?:em )?qual (?:numero|canal)|canal quanto)$/,
 ];
+const programQuestions = [
+  /^(?:a )?que horas(?: (?:(?:e|comeca|passa|vai passar|vai comecar))(?= |$))?(?: (.*))?$/,
+  /^(?:qual|que) (?:e )?(?:o )?horario(?: (.*))?$/,
+  /^quando (?:comeca|passa|vai passar|vai comecar)(?: (.*))?$/,
+  /^(?:buscar|busque|procurar|procure|pesquisar|pesquise|encontre) (?:o )?programa(?: (.*))?$/,
+];
+const programChannelQuestion = /^(?:(?:em )?(?:qual|que) (?:e )?(?:o )?canal|onde) (?:passa|vai passar|exibe|vai exibir)(?: (.*))?$/;
+const guideBatchSize = 15;
+const guideWorkers = 3;
+const guideSearchTimeout = 22000;
+const channelList = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 
 function portugueseVoices(synthesis) {
   const voices = synthesis?.getVoices() ?? [];
@@ -49,6 +61,17 @@ function channelQuestion(text) {
   return null;
 }
 
+function programQuestion(text) {
+  const location = text.match(programChannelQuestion);
+  const match = location ?? programQuestions.map(pattern => text.match(pattern)).find(Boolean);
+  if (!match) return null;
+
+  let title = (match[1] ?? '').replace(/^(?:do|da|de|dos|das) /, '');
+  const day = title.match(/^(hoje|amanha)(?: |$)| (hoje|amanha)$/);
+  if (day) title = title.replace(/^(?:hoje|amanha)(?: |$)| (?:hoje|amanha)$/, '');
+  return { title: withoutArticle(title.replace(/^programa(?: |$)/, '')), day: day?.[1] ?? day?.[2], location: Boolean(location) };
+}
+
 function readRequest(text) {
   const words = textKey(text).replace(/^(?:por favor |ei |oi |ola |teo )+/, '').replace(/ por favor$/, '');
   const articles = /^(?:o|a|os|as|um|uma) (?=(?:canal|canais|filmes?|series?|programacao|streaming|guia|grade|inicio)\b)/;
@@ -60,6 +83,9 @@ function readRequest(text) {
 
   const schedule = action.match(/^(?:o que (?:(?:(?:esta|ta) )?passando|passa|tem|vai passar)(?: agora| hoje)?|(?:programacao|grade)(?: de hoje)?)(?: (?:no|na|do|da|de))?(?: (.*))?$/);
   if (schedule) return { schedule: true, query: (schedule[1] ?? '').replace(/^canal /, '') };
+
+  const program = programQuestion(action);
+  if (program) return { program };
 
   const information = channelQuestion(action);
   if (information) return { channelInfo: information };
@@ -88,14 +114,88 @@ function channelInfoMatches(channels, query) {
       && Number(channel.number) === Number(query));
   }
   const term = query.replace(/ (?:do|da|de|no|na) (?=[a-z]{2}$)/, ' ');
-  const baseName = name => name.replace(/^(?:tv|rede) /, '');
   const names = channels.map(channel => ({ channel, name: withoutArticle(textKey(channel.name)) }));
   const exact = names.filter(entry => entry.name === term);
   if (exact.length) return exact.map(entry => entry.channel);
-  const base = baseName(term);
-  const equivalent = names.filter(entry => baseName(entry.name) === base);
+  const base = stationBaseName(term);
+  const equivalent = names.filter(entry => stationBaseName(entry.name) === base);
   if (equivalent.length) return equivalent.map(entry => entry.channel);
   return names.filter(entry => (' ' + entry.name + ' ').includes(' ' + base + ' ')).map(entry => entry.channel);
+}
+
+function programDate(start, today) {
+  const day = midnight(start);
+  if (day === today) return 'hoje';
+  if (day === nextDay(today)) return 'amanhã';
+  return 'em ' + dateLabel.format(start);
+}
+
+async function searchProgramGuides(channels, fetchGuide, title, day, signal, progress) {
+  const now = Date.now();
+  const today = midnight(now);
+  const selectedDay = day === 'amanha' ? nextDay(today) : today;
+  const end = day ? nextDay(selectedDay) : Infinity;
+  const stations = channels.filter(channel => channel.guide);
+  const matches = [];
+  let completed = 0;
+  let available = 0;
+  let failures = 0;
+  let timedOut = false;
+  let timer;
+  const deadline = new Promise(resolve => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolve();
+    }, guideSearchTimeout);
+  });
+
+  try {
+    for (let start = 0; start < stations.length && !signal.aborted; start += guideBatchSize) {
+      const batch = stations.slice(start, start + guideBatchSize);
+      let index = 0;
+      async function work() {
+        while (index < batch.length && !signal.aborted && !timedOut) {
+          const channel = batch[index++];
+          try {
+            const programs = await fetchGuide(channel);
+            if (signal.aborted || timedOut) return;
+            available++;
+            for (const program of programs) {
+              if (day ? program.start < selectedDay || program.start >= end : program.stop <= today) continue;
+              const key = withoutArticle(textKey(program.title));
+              if ((' ' + key + ' ').includes(' ' + title + ' ')) {
+                matches.push({ channel, program, exact: key === title });
+              }
+            }
+          } catch {
+            failures++;
+          }
+          completed++;
+        }
+      }
+
+      await Promise.race([Promise.all(Array.from({ length: Math.min(guideWorkers, batch.length) }, work)), deadline]);
+      if (signal.aborted) return null;
+      const relevant = matches.filter(match => day || match.program.stop > now);
+      if (timedOut || relevant.some(match => match.exact) || relevant.length >= 5) break;
+      if (completed < stations.length) progress(completed, stations.length);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const exact = matches.filter(match => match.exact);
+  const ranked = exact.length ? exact : matches;
+  const upcoming = ranked.filter(match => match.program.stop > now);
+  const ordered = (upcoming.length ? upcoming : ranked).sort((first, second) =>
+    (upcoming.length ? first.program.start - second.program.start : second.program.start - first.program.start)
+    || (first.channel.number ?? Infinity) - (second.channel.number ?? Infinity));
+  const distinct = new Map();
+  for (const match of ordered) {
+    const key = JSON.stringify([match.channel.uid, match.program.start, match.program.title]);
+    if (!distinct.has(key)) distinct.set(key, match);
+  }
+  return { matches: [...distinct.values()].slice(0, 5), today, now, available, failures, timedOut };
 }
 
 export function createAssistant(api) {
@@ -256,6 +356,67 @@ export function createAssistant(api) {
     message(channel.name + '. ' + (summary || 'Sem informação para este horário.'), [stationResult(channel)]);
   }
 
+  async function showProgram({ title, day, location }, signal) {
+    if (!title) {
+      message('De qual programa você quer saber o horário?');
+      return;
+    }
+    let channels = api.channels();
+    if (location && channelInfoMatches(channels, title).some(channel =>
+      stationBaseName(withoutArticle(textKey(channel.name))) === stationBaseName(title))) {
+      showChannelInfo({ query: title });
+      return;
+    }
+    const station = title.match(/^(.+) (?:no|na) (?:canal )?(.+)$/);
+    if (station) {
+      const match = channelInfoMatches(channels, withoutArticle(station[2]));
+      if (match.length === 1) {
+        channels = match;
+        const relativeDay = station[1].match(/ (hoje|amanha)$/);
+        day ??= relativeDay?.[1];
+        title = withoutArticle(station[1].replace(/ (?:hoje|amanha)$/, ''));
+      } else if (title.includes(' no canal ') && !match.length) {
+        message('Não encontrei esse canal no catálogo do demo.');
+        return;
+      }
+    }
+    status.textContent = 'Consultando a programação…';
+    const result = await searchProgramGuides(channels, api.guide, title, day, signal, (done, total) => {
+      status.textContent = 'Consultando a programação… ' + done + ' de ' + total + ' canais.';
+    });
+    if (!result || signal.aborted) return;
+    if (!result.matches.length) {
+      if (!result.available) {
+        message('A programação do demo está indisponível no momento.');
+      } else {
+        const when = day === 'hoje' ? ' de hoje' : day === 'amanha' ? ' de amanhã' : '';
+        const note = result.failures || result.timedOut ? ' Algumas grades ficaram sem resposta.' : '';
+        message('Não encontrei esse programa na grade' + when + ' consultada no demo.' + note);
+      }
+      return;
+    }
+    const [{ program }] = result.matches;
+    const stationLabel = item => item.name + (item.number != null ? ', canal ' + item.number : '');
+    const simultaneous = result.matches.filter(match => match.program.start === program.start
+      && textKey(match.program.title) === textKey(program.title));
+    const begins = program.start <= result.now
+      ? (program.stop > result.now ? ' começou ' : ' passou ')
+      : ' passa ';
+    const where = channelList.format(simultaneous.slice(0, 3).map(({ channel: station }) =>
+      station.number != null ? 'no canal ' + station.number + ' (' + station.name + ')' : 'em ' + station.name));
+    let answer = program.title + begins + programDate(program.start, result.today)
+      + ' às ' + clock.format(program.start) + ' ' + where + '.';
+    if (program.start <= result.now && program.stop > result.now) {
+      const sameEnd = simultaneous.every(match => match.program.stop === program.stop);
+      answer += sameEnd ? ' Está no ar até ' + clock.format(program.stop) + '.' : ' Está no ar.';
+    }
+    message(answer, result.matches.map(match => ({
+      title: match.program.title,
+      hint: stationLabel(match.channel) + ' · ' + programDate(match.program.start, result.today) + ', ' + programTime(match.program),
+      action: () => go(() => api.programDetails(match.channel, match.program)),
+    })));
+  }
+
   async function submit(value) {
     const prompt = value.trim().slice(0, 120);
     if (!textKey(prompt) || !dialog.open) return;
@@ -274,6 +435,10 @@ export function createAssistant(api) {
       }
       if (command.channelInfo) {
         showChannelInfo(command.channelInfo);
+        return;
+      }
+      if (command.program) {
+        await showProgram(command.program, task.signal);
         return;
       }
       if (command.schedule) {

@@ -1,8 +1,8 @@
 import { showChannel, stopGuide, readPrograms, guideLifetime } from './guide.js';
-import { createTimeline } from './timeline.js';
+import { createTimeline } from './timeline.js?v=2';
 import { createVod } from './vod.js?v=2';
 import { createPlayback, createPlaybackPreferences } from './playback.js?v=2';
-import { createAssistant } from './assistant.js?v=3';
+import { createAssistant } from './assistant.js?v=4';
 
 const demoOrigin = 'https://demo.cdn.tv.br';
 const get = (id) => document.getElementById(id);
@@ -143,6 +143,10 @@ const assistant = createAssistant({
   channels: () => catalog,
   selected: () => selected,
   guide: fetchGuide,
+  programDetails(channel, program) {
+    openTimeline();
+    timeline.showDetails(channel, program);
+  },
   hasStreaming: () => Boolean(vodAccount),
   findTitles: vod.findTitles,
   watch(channel) {

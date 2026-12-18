@@ -401,5 +401,5 @@ export function createTimeline({ fetchGuide, logoUrl, tune, favoriteButton, isFa
     target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 
-  return { open, close, filter, refreshFavorites };
+  return { open, close, filter, refreshFavorites, showDetails };
 }

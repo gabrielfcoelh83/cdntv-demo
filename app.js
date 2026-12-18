@@ -18,6 +18,7 @@ let renewalToken = '';
 let vodAccount = null;
 let favoriteKey = '';
 let favoriteIds = new Set();
+let drawerFilterKey = '';
 
 const rail = get('channels');
 const playbackPreferences = createPlaybackPreferences();
@@ -275,12 +276,29 @@ function setDrawerCategories(groups) {
     button.type = 'button';
     button.textContent = label;
     button.dataset.filter = value;
-    button.addEventListener('click', () => {
-      drawerCategory.value = value;
-      renderDrawer();
-    });
+    button.addEventListener('click', () => selectDrawerFilter(value));
     drawerGroups.append(button);
   }
+}
+
+function loadDrawerFilter(account) {
+  drawerFilterKey = 'cdntv-demo:drawer-filter:' + encodeURIComponent(account);
+  try {
+    const saved = localStorage.getItem(drawerFilterKey);
+    drawerCategory.value = [...drawerCategory.options].some(option => option.value === saved) ? saved : '';
+  } catch {
+    drawerCategory.value = '';
+  }
+}
+
+function selectDrawerFilter(value) {
+  drawerCategory.value = value;
+  try {
+    if (drawerFilterKey) localStorage.setItem(drawerFilterKey, value);
+  } catch {
+    // O filtro continua selecionado durante esta sessão.
+  }
+  renderDrawer();
 }
 
 function drawerChannel(channel) {
@@ -644,6 +662,7 @@ form.addEventListener('submit', async (event) => {
     const account = login.username || username;
     playbackPreferences.setAccount(account);
     loadFavorites(account);
+    loadDrawerFilter(account);
     vod.setAccount(vodAccount ? account : '');
     get('tv-favorites').setAttribute('aria-pressed', 'false');
     search.value = '';
@@ -678,7 +697,7 @@ get('nav-vod').addEventListener('click', openVod);
 get('nav-guide').addEventListener('click', openTimeline);
 get('nav-channels').addEventListener('click', openChannelDrawer);
 get('channel-drawer-close').addEventListener('click', () => channelDrawer.close());
-drawerCategory.addEventListener('change', renderDrawer);
+drawerCategory.addEventListener('change', () => selectDrawerFilter(drawerCategory.value));
 drawerSearch.addEventListener('input', renderDrawer);
 channelDrawer.addEventListener('click', event => {
   if (event.target !== channelDrawer) return;
@@ -728,6 +747,7 @@ get('logout').addEventListener('click', async () => {
   selected = null;
   favoriteKey = '';
   favoriteIds.clear();
+  drawerFilterKey = '';
   get('favorite-status').textContent = '';
   catalog = [];
   matching = [];

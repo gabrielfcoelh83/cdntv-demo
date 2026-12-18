@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="./vod.css?v=3">
   <link rel="stylesheet" href="./assistant.css?v=2">
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.16/dist/hls.min.js"></script>
-  <script type="module" src="./app.js?v=9"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </head>
 <body>
   <header class="top">
@@ -277,11 +277,11 @@
       <input id="channel-drawer-search" type="search" placeholder="Nome ou número do canal" aria-label="Buscar na lista de canais">
     </label>
     <label class="drawer-category-picker">
-      <select id="channel-drawer-category" aria-label="Categoria dos canais"></select>
+      <select id="channel-drawer-category" aria-label="Filtrar canais por categoria ou favoritos"></select>
       <i class="icon" aria-hidden="true">&#xea5f;</i>
     </label>
     <div class="channel-drawer-body">
-      <div id="channel-drawer-groups" role="group" aria-label="Categorias dos canais"></div>
+      <div id="channel-drawer-groups" role="group" aria-label="Categorias e favoritos"></div>
       <div class="channel-drawer-results">
         <p id="channel-drawer-count" role="status"></p>
         <ul id="channel-drawer-list"></ul>

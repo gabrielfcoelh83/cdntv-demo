@@ -31,8 +31,11 @@ const category = get('category');
 const passwordField = get('password');
 const channelDrawer = get('channel-drawer');
 const drawerCategory = get('channel-drawer-category');
+const drawerGroups = get('channel-drawer-groups');
 const drawerSearch = get('channel-drawer-search');
 const drawerList = get('channel-drawer-list');
+const drawerFavorites = 'favorites';
+const drawerGroupPrefix = 'category:';
 const guideCache = new Map();
 let guideSession = new AbortController();
 let catalogSearch = '';
@@ -99,6 +102,7 @@ function favoriteButton(channel) {
     }
     renderFavorites();
     timeline.refreshFavorites();
+    removeDrawerFavorite(button);
   });
   return button;
 }
@@ -258,22 +262,24 @@ async function fetchGuide(channel) {
 }
 
 function setDrawerCategories(groups) {
-  const categories = ['', ...groups];
+  const filters = [
+    ['', 'Todos'],
+    [drawerFavorites, 'Favoritos'],
+    ...Array.from(groups, group => [drawerGroupPrefix + group, group]),
+  ];
   drawerCategory.replaceChildren();
-  const menu = get('channel-drawer-groups');
-  menu.replaceChildren();
-  for (const group of categories) {
-    const label = group || 'Todos';
-    drawerCategory.add(new Option(label, group));
+  drawerGroups.replaceChildren();
+  for (const [value, label] of filters) {
+    drawerCategory.add(new Option(label, value));
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    button.dataset.group = group;
+    button.dataset.filter = value;
     button.addEventListener('click', () => {
-      drawerCategory.value = group;
+      drawerCategory.value = value;
       renderDrawer();
     });
-    menu.append(button);
+    drawerGroups.append(button);
   }
 }
 
@@ -321,17 +327,45 @@ function drawerChannel(channel) {
   return row;
 }
 
-function renderDrawer() {
-  const group = drawerCategory.value;
-  const channels = catalog.filter(channel =>
-    (!group || channel.groups.has(group)) && matchesChannel(channel, drawerSearch.value)
-  );
-  for (const button of get('channel-drawer-groups').children) {
-    button.setAttribute('aria-pressed', String(button.dataset.group === group));
+function updateDrawerCount(count) {
+  const onlyFavorites = drawerCategory.value === drawerFavorites;
+  const status = get('channel-drawer-count');
+  if (count) {
+    status.textContent = onlyFavorites
+      ? (count === 1 ? '1 canal favorito' : count + ' canais favoritos')
+      : (count === 1 ? '1 canal' : count + ' canais');
+  } else if (onlyFavorites) {
+    status.textContent = catalog.some(isFavorite)
+      ? 'Nenhum favorito corresponde à busca.'
+      : 'Você ainda não tem canais favoritos. Volte a Todos e marque a estrela de um canal.';
+  } else {
+    status.textContent = 'Nenhum canal encontrado.';
   }
-  const count = channels.length;
-  get('channel-drawer-count').textContent = count === 0 ? 'Nenhum canal encontrado.'
-    : count === 1 ? '1 canal' : count + ' canais';
+}
+
+function removeDrawerFavorite(button) {
+  if (drawerCategory.value !== drawerFavorites || !drawerList.contains(button)) return;
+  const row = button.closest('li');
+  const adjacent = row.nextElementSibling ?? row.previousElementSibling;
+  row.remove();
+  updateDrawerCount(drawerList.children.length);
+  const fallback = drawerCategory.getClientRects().length ? drawerCategory
+    : drawerGroups.querySelector('[aria-pressed="true"]');
+  (adjacent?.querySelector('.favorite-toggle') ?? fallback).focus({ preventScroll: true });
+}
+
+function renderDrawer() {
+  const filter = drawerCategory.value;
+  const onlyFavorites = filter === drawerFavorites;
+  const group = filter.startsWith(drawerGroupPrefix) ? filter.slice(drawerGroupPrefix.length) : '';
+  const channels = catalog.filter(channel =>
+    (onlyFavorites ? isFavorite(channel) : !group || channel.groups.has(group)) &&
+    matchesChannel(channel, drawerSearch.value)
+  );
+  for (const button of drawerGroups.children) {
+    button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
+  }
+  updateDrawerCount(channels.length);
   drawerList.replaceChildren(...channels.map(drawerChannel));
   drawerList.scrollTop = 0;
 }
